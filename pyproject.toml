@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=77,<81"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "glare-pylids-extractor"
+version = "0.1.0"
+description = "Batch eyelid and pupil extraction from Pupil Labs eye videos with Pylids"
+readme = "README.md"
+requires-python = ">=3.10,<3.11"
+dependencies = [
+    "appdirs==1.4.4",
+    "deeplabcut[wandb]==3.0.0rc8",
+    "imagecorruptions==1.1.2",
+    "pillow==11.3.0",
+    "pylids @ git+https://github.com/piecesofmindlab/pylids.git@b16798461ff41499fedf03d15934b4d0d5193e16",
+    "pypng==0.20220715.0",
+    "tables==3.10.1",
+    "torch==2.12.0",
+    "torchvision==0.27.0",
+    "tqdm==4.67.3",
+]
+
+[tool.setuptools.packages.find]
+include = ["pylidsPipeline*"]
+
+[tool.uv]
+# DLC 3.0.0rc8 pins PyTables 3.8.0, which has no macOS ARM wheel and no
+# longer builds with current packaging tools. PyTables 3.10.1 is the newest
+# release that still supports this project's Python 3.10 runtime.
+override-dependencies = ["tables==3.10.1"]
