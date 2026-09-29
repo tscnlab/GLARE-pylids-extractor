@@ -13,7 +13,7 @@ PyTorch/DeepLabCut stack.
 ## Requirements
 
 - macOS, Linux, or Windows
-- [uv](https://docs.astral.sh/uv/)
+- [uv](https://docs.astral.sh/uv/) 0.12.20 through 0.12.x
 - FFmpeg available on `PATH`
 - Internet access during the first installation and first model run
 
