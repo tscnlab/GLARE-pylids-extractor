@@ -1,3 +1,4 @@
+import stat
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -26,7 +27,15 @@ def _normalizeFolders(dataFolders):
 
 
 def _isHidden(path, root):
-    return any(part.startswith(".") for part in path.relative_to(root).parts)
+    current = root
+    for part in path.relative_to(root).parts:
+        current = current / part
+        if part.startswith("."):
+            return True
+        attributes = getattr(current.stat(), "st_file_attributes", 0)
+        if attributes & getattr(stat, "FILE_ATTRIBUTE_HIDDEN", 0):
+            return True
+    return False
 
 
 def _findEyeVideos(root):

@@ -1,8 +1,10 @@
 .DS_Store
 ._*
 .venv/
+.uv-cache/
 __pycache__/
 *.egg-info/
 *.py[cod]
 .pytest_cache/
+.coverage
 .pylids-work/

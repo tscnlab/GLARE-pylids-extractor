@@ -93,7 +93,7 @@ class BatchExtractionTests(unittest.TestCase):
             self.assertEqual(extract.call_count, 2)
             self.assertTrue(all(result["feature"] == "pupil" for result in results))
 
-    def test_reuses_existing_npz_without_preparing_video(self):
+    def test_passes_source_and_transform_settings_to_extraction(self):
         with tempfile.TemporaryDirectory() as temporaryDirectory:
             root = Path(temporaryDirectory)
             participant = root / "300"
@@ -101,24 +101,37 @@ class BatchExtractionTests(unittest.TestCase):
             (participant / "eye0.mp4").touch()
             (participant / "eye1.mp4").touch()
             output = root / "exports"
-            for eye in ("eye0", "eye1"):
-                featureFolder = output / "300" / eye / "eyelid"
-                featureFolder.mkdir(parents=True)
-                (featureFolder / "dlc_annotation.npz").touch()
 
             with (
-                patch("pylidsPipeline.batch.prepareAnalysisVideo") as prepare,
-                patch("pylidsPipeline.batch.extractOutput") as extract,
+                patch(
+                    "pylidsPipeline.batch.prepareAnalysisVideo",
+                    side_effect=lambda **options: options["sourceVideo"],
+                ),
+                patch(
+                    "pylidsPipeline.batch.extractOutput",
+                    side_effect=lambda **options: {
+                        "output": str(Path(options["outputFolder"]) / "dlc_annotation.npz"),
+                        "reused": True,
+                    },
+                ) as extract,
             ):
                 results = extractDataFolders(
                     participant,
                     output,
                     features="eyelid",
+                    testDurationSeconds=2,
                     progress=False,
                 )
 
-            prepare.assert_not_called()
-            extract.assert_not_called()
+            firstOptions = extract.call_args_list[0].kwargs
+            secondOptions = extract.call_args_list[1].kwargs
+            self.assertEqual(
+                firstOptions["sourceVideo"],
+                (participant / "eye0.mp4").resolve(),
+            )
+            self.assertTrue(firstOptions["rotate180"])
+            self.assertFalse(secondOptions["rotate180"])
+            self.assertEqual(firstOptions["testDurationSeconds"], 2)
             self.assertTrue(all(result["reused"] for result in results))
 
 

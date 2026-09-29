@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from subprocess import CompletedProcess
 from unittest.mock import patch
 
 from pylidsPipeline.preprocessing import prepareAnalysisVideo
@@ -28,9 +29,10 @@ class AnalysisVideoTests(unittest.TestCase):
             source.write_bytes(b"source")
             commands = []
 
-            def fakeRun(command, check):
+            def fakeRun(command, **options):
                 commands.append(command)
                 Path(command[-1]).write_bytes(b"prepared")
+                return CompletedProcess(command, 0, "", "")
 
             with (
                 patch("pylidsPipeline.preprocessing.shutil.which", return_value="ffmpeg"),
@@ -55,8 +57,9 @@ class AnalysisVideoTests(unittest.TestCase):
             source = root / "eye0.mp4"
             source.write_bytes(b"source")
 
-            def fakeRun(command, check):
+            def fakeRun(command, **options):
                 Path(command[-1]).write_bytes(b"prepared")
+                return CompletedProcess(command, 0, "", "")
 
             with (
                 patch("pylidsPipeline.preprocessing.shutil.which", return_value="ffmpeg"),
@@ -71,6 +74,28 @@ class AnalysisVideoTests(unittest.TestCase):
 
             self.assertEqual(first, second)
             self.assertEqual(run.call_count, 1)
+
+    def test_ffmpeg_failure_has_actionable_error(self):
+        with tempfile.TemporaryDirectory() as temporaryDirectory:
+            root = Path(temporaryDirectory)
+            source = root / "eye0.mp4"
+            source.write_bytes(b"source")
+
+            with (
+                patch("pylidsPipeline.preprocessing.shutil.which", return_value="ffmpeg"),
+                patch(
+                    "pylidsPipeline.preprocessing.subprocess.run",
+                    return_value=CompletedProcess([], 1, "", "encoder unavailable"),
+                ),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "encoder unavailable"):
+                    prepareAnalysisVideo(
+                        source,
+                        root / "work",
+                        "300",
+                        "eye0",
+                        rotate180=True,
+                    )
 
 
 if __name__ == "__main__":

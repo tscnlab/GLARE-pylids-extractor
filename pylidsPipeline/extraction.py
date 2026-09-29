@@ -1,4 +1,25 @@
+import importlib.metadata
+import json
+import os
+import tempfile
 from pathlib import Path
+
+from pylidsPipeline import __version__
+from pylidsPipeline.bundle import (
+    buildQc,
+    exportSchemaVersion,
+    ffmpegVersion,
+    manifestFile,
+    matchingExport,
+    npzFile,
+    qcFile,
+    runtimeMetadata,
+    sha256File,
+    utcNow,
+    validateNpzArchive,
+    videoMetadata,
+    writeJsonAtomic,
+)
 
 
 modelNames = {
@@ -13,43 +34,183 @@ def _loadPylids():
     return pylids
 
 
+def _packageVersion(packageName):
+    try:
+        return importlib.metadata.version(packageName)
+    except importlib.metadata.PackageNotFoundError:
+        return None
+
+
+def _packageSource(packageName):
+    try:
+        directUrl = importlib.metadata.distribution(packageName).read_text(
+            "direct_url.json"
+        )
+        if not directUrl:
+            return None
+        source = json.loads(directUrl)
+    except (importlib.metadata.PackageNotFoundError, json.JSONDecodeError):
+        return None
+    vcsInfo = source.get("vcs_info", {})
+    return {
+        "url": source.get("url"),
+        "revision": vcsInfo.get("commit_id") or vcsInfo.get("requested_revision"),
+    }
+
+
+def _extractionConfig(
+    feature,
+    eyeId,
+    batchSize,
+    rotate180,
+    testDurationSeconds,
+):
+    return {
+        "feature": feature,
+        "model": modelNames[feature],
+        "eye_id": eyeId,
+        "batch_size": batchSize,
+        "rotate_180": bool(rotate180),
+        "test_duration_seconds": testDurationSeconds,
+        "estimate_pupils": True,
+        "estimate_eyelids": True,
+        "contract_version": exportSchemaVersion,
+    }
+
+
 def extractOutput(
     analysisVideo,
     outputFolder,
     eyeId,
     feature,
+    sourceVideo=None,
+    rotate180=False,
+    testDurationSeconds=None,
     batchSize=8,
     overwrite=False,
 ):
     if feature not in modelNames:
         raise ValueError(f"Unknown Pylids feature: {feature}")
+    if eyeId not in ("eye0", "eye1"):
+        raise ValueError("eyeId must be eye0 or eye1")
     if batchSize < 1:
         raise ValueError("batchSize must be at least one")
+    if testDurationSeconds is not None and testDurationSeconds <= 0:
+        raise ValueError("testDurationSeconds must be greater than zero")
 
-    outputFolder = Path(outputFolder).resolve()
-    outputFile = outputFolder / "dlc_annotation.npz"
-    if outputFile.is_file() and not overwrite:
-        return {"output": str(outputFile), "reused": True}
-
-    outputFolder.mkdir(parents=True, exist_ok=True)
-    if overwrite:
-        outputFile.unlink(missing_ok=True)
-
-    pylids = _loadPylids()
-    pylids.analyze_video(
-        eye_vid=str(Path(analysisVideo).resolve()),
-        model_name=modelNames[feature],
-        batch_sz=batchSize,
-        eye_id=int(eyeId.removeprefix("eye")),
-        estimate_pupils=True,
-        estimate_eyelids=True,
-        dest_folder=str(outputFolder),
-        save_dlc_output=False,
-        save_vid=False,
-        save_npz=True,
+    analysisVideo = Path(analysisVideo).resolve()
+    sourceVideo = (
+        Path(sourceVideo).resolve()
+        if sourceVideo is not None
+        else analysisVideo
     )
-    if not outputFile.is_file():
-        raise RuntimeError(
-            f"Pylids completed without creating the expected file: {outputFile}"
+    outputFolder = Path(outputFolder).resolve()
+    if not analysisVideo.is_file():
+        raise FileNotFoundError(f"Analysis video not found: {analysisVideo}")
+    if not sourceVideo.is_file():
+        raise FileNotFoundError(f"Source video not found: {sourceVideo}")
+
+    extractionConfig = _extractionConfig(
+        feature,
+        eyeId,
+        batchSize,
+        rotate180,
+        testDurationSeconds,
+    )
+    inputHash = sha256File(sourceVideo)
+    manifest = matchingExport(
+        outputFolder,
+        inputHash,
+        extractionConfig,
+        __version__,
+    )
+    outputFile = outputFolder / npzFile
+    if manifest and not overwrite:
+        result = manifest.copy()
+        result.update({"output": str(outputFile), "reused": True})
+        return result
+
+    bundlePaths = [outputFolder / name for name in (npzFile, qcFile, manifestFile)]
+    if not overwrite and any(path.exists() for path in bundlePaths):
+        raise FileExistsError(
+            f"Output exists but is incomplete or does not match this extraction: "
+            f"{outputFolder}. Use overwrite=True to replace it."
         )
-    return {"output": str(outputFile), "reused": False}
+
+    sourceMetadata = videoMetadata(sourceVideo)
+    analysisMetadata = videoMetadata(analysisVideo)
+    outputFolder.parent.mkdir(parents=True, exist_ok=True)
+    pylids = _loadPylids()
+
+    with tempfile.TemporaryDirectory(
+        prefix=f".{feature}-pylids-",
+        dir=outputFolder.parent,
+    ) as temporaryDirectory:
+        temporaryFolder = Path(temporaryDirectory)
+        outputData = pylids.analyze_video(
+            eye_vid=str(analysisVideo),
+            model_name=modelNames[feature],
+            batch_sz=batchSize,
+            eye_id=int(eyeId.removeprefix("eye")),
+            estimate_pupils=True,
+            estimate_eyelids=True,
+            dest_folder=str(temporaryFolder),
+            save_dlc_output=False,
+            save_vid=False,
+            save_npz=True,
+        )
+        temporaryNpz = temporaryFolder / npzFile
+        if not temporaryNpz.is_file():
+            raise RuntimeError(
+                f"Pylids completed without creating the expected file: {temporaryNpz}"
+            )
+        validateNpzArchive(temporaryNpz)
+
+        qc = buildQc(outputData, feature)
+        if qc["integrity_status"] != "pass":
+            problems = "; ".join(qc["integrity_problems"])
+            raise RuntimeError(f"Pylids produced an invalid export: {problems}")
+        temporaryQc = temporaryFolder / qcFile
+        writeJsonAtomic(qc, temporaryQc)
+
+        manifest = {
+            "export_schema_version": exportSchemaVersion,
+            "export_id": f"pylids-{feature}",
+            "extractor": "glare-pylids-extractor",
+            "extractor_version": __version__,
+            "pylids_version": _packageVersion("pylids"),
+            "pylids_source": _packageSource("pylids"),
+            "deeplabcut_version": _packageVersion("deeplabcut"),
+            "torch_version": _packageVersion("torch"),
+            "numpy_version": _packageVersion("numpy"),
+            "opencv_version": _packageVersion("opencv-python"),
+            "runtime": runtimeMetadata(),
+            "ffmpeg_version": ffmpegVersion(),
+            "feature": feature,
+            "model_id": modelNames[feature],
+            "eye_id": eyeId,
+            "source_video_file": sourceVideo.name,
+            "input_video_sha256": inputHash,
+            "source_video": sourceMetadata,
+            "analysis_video": {
+                **analysisMetadata,
+                "sha256": sha256File(analysisVideo),
+            },
+            "extraction_config": extractionConfig,
+            "npz_file": npzFile,
+            "npz_sha256": sha256File(temporaryNpz),
+            "qc_file": qcFile,
+            "qc_sha256": sha256File(temporaryQc),
+            "generated_at": utcNow(),
+            "reused": False,
+        }
+
+        outputFolder.mkdir(parents=True, exist_ok=True)
+        (outputFolder / manifestFile).unlink(missing_ok=True)
+        os.replace(temporaryNpz, outputFile)
+        os.replace(temporaryQc, outputFolder / qcFile)
+        writeJsonAtomic(manifest, outputFolder / manifestFile)
+
+    result = manifest.copy()
+    result.update({"output": str(outputFile), "reused": False})
+    return result

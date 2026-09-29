@@ -1,3 +1,3 @@
-"""Pylids batch extraction for GLARE Pupil Labs recordings."""
+"""Reproducible Pylids batch extraction for Pupil Labs recordings."""
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

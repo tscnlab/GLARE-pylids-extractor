@@ -53,51 +53,47 @@ def extractDataFolders(
                 / eyeVideo.eyeId
                 / feature
             )
-            completedOutput = featureOutput / "dlc_annotation.npz"
-            if completedOutput.is_file() and not overwrite:
-                extraction = {
-                    "output": str(completedOutput),
-                    "reused": True,
-                }
-            else:
-                key = (eyeVideo.participantId, eyeVideo.eyeId)
-                if key not in preparedVideos:
-                    if progress:
-                        action = "Rotating" if eyeVideo.rotate180 else "Preparing"
-                        suffix = (
-                            f" (first {testDurationSeconds:g} seconds)"
-                            if testDurationSeconds is not None
-                            else ""
-                        )
-                        print(
-                            f"{action} {eyeVideo.participantId}/{eyeVideo.eyeId}"
-                            f"{suffix}: {eyeVideo.videoPath}",
-                            file=sys.stderr,
-                            flush=True,
-                        )
-                    preparedVideos[key] = prepareAnalysisVideo(
-                        sourceVideo=eyeVideo.videoPath,
-                        workFolder=workFolder,
-                        participantId=eyeVideo.participantId,
-                        eyeId=eyeVideo.eyeId,
-                        rotate180=eyeVideo.rotate180,
-                        testDurationSeconds=testDurationSeconds,
-                        overwrite=overwrite,
-                    )
+            key = (eyeVideo.participantId, eyeVideo.eyeId)
+            if key not in preparedVideos:
                 if progress:
+                    action = "Rotating" if eyeVideo.rotate180 else "Preparing"
+                    suffix = (
+                        f" (first {testDurationSeconds:g} seconds)"
+                        if testDurationSeconds is not None
+                        else ""
+                    )
                     print(
-                        f"Extracting {feature} for "
-                        f"{eyeVideo.participantId}/{eyeVideo.eyeId}",
+                        f"{action} {eyeVideo.participantId}/{eyeVideo.eyeId}"
+                        f"{suffix}: {eyeVideo.videoPath}",
+                        file=sys.stderr,
                         flush=True,
                     )
-                extraction = extractOutput(
-                    analysisVideo=preparedVideos[key],
-                    outputFolder=featureOutput,
+                preparedVideos[key] = prepareAnalysisVideo(
+                    sourceVideo=eyeVideo.videoPath,
+                    workFolder=workFolder,
+                    participantId=eyeVideo.participantId,
                     eyeId=eyeVideo.eyeId,
-                    feature=feature,
-                    batchSize=batchSize,
+                    rotate180=eyeVideo.rotate180,
+                    testDurationSeconds=testDurationSeconds,
                     overwrite=overwrite,
                 )
+            if progress:
+                print(
+                    f"Extracting {feature} for "
+                    f"{eyeVideo.participantId}/{eyeVideo.eyeId}",
+                    flush=True,
+                )
+            extraction = extractOutput(
+                analysisVideo=preparedVideos[key],
+                sourceVideo=eyeVideo.videoPath,
+                outputFolder=featureOutput,
+                eyeId=eyeVideo.eyeId,
+                feature=feature,
+                rotate180=eyeVideo.rotate180,
+                testDurationSeconds=testDurationSeconds,
+                batchSize=batchSize,
+                overwrite=overwrite,
+            )
 
             results.append(
                 {

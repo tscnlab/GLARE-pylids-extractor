@@ -4,6 +4,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from pylidsPipeline.bundle import sha256File
+
 
 def _manifestFor(sourceVideo, rotate180, testDurationSeconds):
     sourceStat = sourceVideo.stat()
@@ -12,6 +14,7 @@ def _manifestFor(sourceVideo, rotate180, testDurationSeconds):
         "source": str(sourceVideo),
         "source_size": sourceStat.st_size,
         "source_mtime_ns": sourceStat.st_mtime_ns,
+        "source_sha256": sha256File(sourceVideo),
         "rotate_180": rotate180,
         "test_duration_seconds": testDurationSeconds,
     }
@@ -35,6 +38,8 @@ def prepareAnalysisVideo(
     overwrite=False,
 ):
     sourceVideo = Path(sourceVideo).resolve()
+    if not sourceVideo.is_file():
+        raise FileNotFoundError(f"Source video not found: {sourceVideo}")
     if testDurationSeconds is not None and testDurationSeconds <= 0:
         raise ValueError("testDurationSeconds must be greater than zero")
     if not rotate180 and testDurationSeconds is None:
@@ -95,7 +100,18 @@ def prepareAnalysisVideo(
     )
 
     try:
-        subprocess.run(command, check=True)
+        completed = subprocess.run(
+            command,
+            check=False,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        if completed.returncode != 0:
+            details = completed.stderr.strip() or "no FFmpeg error output"
+            raise RuntimeError(
+                f"FFmpeg could not prepare {sourceVideo}: {details}"
+            )
         if not temporaryVideo.is_file() or temporaryVideo.stat().st_size == 0:
             raise RuntimeError(f"FFmpeg did not create an analysis video: {sourceVideo}")
         os.replace(temporaryVideo, preparedVideo)
