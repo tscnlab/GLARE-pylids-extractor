@@ -1,3 +1,3 @@
 """Reproducible Pylids batch extraction for Pupil Labs recordings."""
 
-__version__ = "0.3.0"
+__version__ = "0.1.0"
