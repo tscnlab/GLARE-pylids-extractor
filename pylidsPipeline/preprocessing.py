@@ -4,17 +4,19 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from pylidsPipeline.bundle import sha256File
-
-
-def _manifestFor(sourceVideo, rotate180, testDurationSeconds):
+def _manifestFor(
+    sourceVideo,
+    rotate180,
+    testDurationSeconds,
+    sourceVideoSha256=None,
+):
     sourceStat = sourceVideo.stat()
     return {
         "schema": 1,
         "source": str(sourceVideo),
         "source_size": sourceStat.st_size,
         "source_mtime_ns": sourceStat.st_mtime_ns,
-        "source_sha256": sha256File(sourceVideo),
+        "source_sha256": sourceVideoSha256,
         "rotate_180": rotate180,
         "test_duration_seconds": testDurationSeconds,
     }
@@ -36,6 +38,7 @@ def prepareAnalysisVideo(
     rotate180=False,
     testDurationSeconds=None,
     overwrite=False,
+    sourceVideoSha256=None,
 ):
     sourceVideo = Path(sourceVideo).resolve()
     if not sourceVideo.is_file():
@@ -60,6 +63,7 @@ def prepareAnalysisVideo(
         sourceVideo,
         rotate180,
         testDurationSeconds,
+        sourceVideoSha256,
     )
 
     if (

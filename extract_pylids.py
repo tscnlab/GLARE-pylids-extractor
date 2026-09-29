@@ -60,6 +60,14 @@ def buildParser():
         help="Only analyze this many seconds from the start of each eye video.",
     )
     parser.add_argument("--overwrite", action="store_true")
+    parser.add_argument(
+        "--require-release",
+        action="store_true",
+        help=(
+            "Refuse to run unless the checkout is clean and HEAD has the tag "
+            "matching the extractor version. Recommended for final exports."
+        ),
+    )
     parser.add_argument("--no-progress", action="store_true")
     return parser
 
@@ -76,6 +84,7 @@ def main(arguments=None):
         testDurationSeconds=args.test_duration_seconds,
         overwrite=args.overwrite,
         progress=not args.no_progress,
+        requireRelease=args.require_release,
     )
     print(json.dumps({"exports": results}, indent=2))
     return results

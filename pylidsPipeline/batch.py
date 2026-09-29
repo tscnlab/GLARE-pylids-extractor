@@ -1,9 +1,14 @@
 import sys
 from pathlib import Path
 
+from pylidsPipeline.bundle import sha256File
 from pylidsPipeline.discovery import discoverEyeVideos
 from pylidsPipeline.extraction import extractOutput
 from pylidsPipeline.preprocessing import prepareAnalysisVideo
+from pylidsPipeline.provenance import (
+    getExtractorProvenance,
+    requireReleasedCheckout,
+)
 
 
 featureOrder = ("eyelid", "pupil")
@@ -28,12 +33,17 @@ def extractDataFolders(
     testDurationSeconds=None,
     overwrite=False,
     progress=True,
+    requireRelease=False,
 ):
     features = _normalizeFeatures(features)
     if batchSize < 1:
         raise ValueError("batchSize must be at least one")
     if testDurationSeconds is not None and testDurationSeconds <= 0:
         raise ValueError("testDurationSeconds must be greater than zero")
+
+    extractorProvenance = getExtractorProvenance()
+    if requireRelease:
+        requireReleasedCheckout(extractorProvenance)
 
     eyeVideos = discoverEyeVideos(dataFolders, recursive=recursive)
     outputFolder = Path(outputFolder).resolve()
@@ -43,6 +53,7 @@ def extractDataFolders(
         else outputFolder / ".pylids-work"
     )
     preparedVideos = {}
+    sourceHashes = {}
     results = []
 
     for feature in features:
@@ -54,6 +65,11 @@ def extractDataFolders(
                 / feature
             )
             key = (eyeVideo.participantId, eyeVideo.eyeId)
+            sourceHash = None
+            if testDurationSeconds is None:
+                if key not in sourceHashes:
+                    sourceHashes[key] = sha256File(eyeVideo.videoPath)
+                sourceHash = sourceHashes[key]
             if key not in preparedVideos:
                 if progress:
                     action = "Rotating" if eyeVideo.rotate180 else "Preparing"
@@ -76,6 +92,7 @@ def extractDataFolders(
                     rotate180=eyeVideo.rotate180,
                     testDurationSeconds=testDurationSeconds,
                     overwrite=overwrite,
+                    sourceVideoSha256=sourceHash,
                 )
             if progress:
                 print(
@@ -93,6 +110,8 @@ def extractDataFolders(
                 testDurationSeconds=testDurationSeconds,
                 batchSize=batchSize,
                 overwrite=overwrite,
+                sourceVideoSha256=sourceHash,
+                extractorProvenance=extractorProvenance,
             )
 
             results.append(

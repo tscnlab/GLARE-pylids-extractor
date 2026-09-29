@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 
 
-exportSchemaVersion = "1.0.0"
+exportSchemaVersion = "1.1.0"
 npzFile = "dlc_annotation.npz"
 qcFile = "qc.json"
 manifestFile = "manifest.json"
@@ -305,7 +305,7 @@ def readManifest(outputFolder):
         return {}
 
 
-def matchingExport(outputFolder, inputHash, extractionConfig, extractorVersion):
+def matchingExport(outputFolder, inputIdentity, extractionConfig, extractorVersion):
     outputFolder = Path(outputFolder)
     paths = {
         "npz": outputFolder / npzFile,
@@ -322,7 +322,7 @@ def matchingExport(outputFolder, inputHash, extractionConfig, extractorVersion):
         matches = (
             manifest.get("export_schema_version") == exportSchemaVersion
             and manifest.get("extractor_version") == extractorVersion
-            and manifest.get("input_video_sha256") == inputHash
+            and manifest.get("input_video_identity") == inputIdentity
             and manifest.get("extraction_config") == extractionConfig
             and manifest.get("npz_sha256") == sha256File(paths["npz"])
             and manifest.get("qc_sha256") == sha256File(paths["qc"])

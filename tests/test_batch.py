@@ -60,7 +60,48 @@ class BatchExtractionTests(unittest.TestCase):
                 ],
             )
             self.assertEqual(prepare.call_count, 2)
+            self.assertTrue(
+                all(call.kwargs["sourceVideoSha256"] is None for call in prepare.call_args_list)
+            )
+            self.assertTrue(
+                all(call["sourceVideoSha256"] is None for call in calls)
+            )
             self.assertEqual(len(results), 4)
+
+    def test_full_run_hashes_each_eye_once_for_both_features(self):
+        with tempfile.TemporaryDirectory() as temporaryDirectory:
+            root = Path(temporaryDirectory)
+            participant = root / "300"
+            participant.mkdir()
+            (participant / "eye0.mp4").write_bytes(b"eye0")
+            (participant / "eye1.mp4").write_bytes(b"eye1")
+
+            with (
+                patch(
+                    "pylidsPipeline.batch.prepareAnalysisVideo",
+                    side_effect=lambda **options: options["sourceVideo"],
+                ),
+                patch(
+                    "pylidsPipeline.batch.extractOutput",
+                    side_effect=lambda **options: {
+                        "output": str(
+                            Path(options["outputFolder"]) / "dlc_annotation.npz"
+                        ),
+                        "reused": False,
+                    },
+                ) as extract,
+                patch(
+                    "pylidsPipeline.batch.sha256File",
+                    side_effect=("eye0-hash", "eye1-hash"),
+                ) as sha256,
+            ):
+                extractDataFolders(participant, root / "exports", progress=False)
+
+            self.assertEqual(sha256.call_count, 2)
+            self.assertEqual(
+                [call.kwargs["sourceVideoSha256"] for call in extract.call_args_list],
+                ["eye0-hash", "eye1-hash", "eye0-hash", "eye1-hash"],
+            )
 
     def test_accepts_one_feature_as_string(self):
         with tempfile.TemporaryDirectory() as temporaryDirectory:

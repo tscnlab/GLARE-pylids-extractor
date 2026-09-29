@@ -129,8 +129,9 @@ produced.
 `manifest.json` records the source-video hash, output hashes, model and package
 versions and source revision, FFmpeg version, operating system, machine
 architecture, video metadata, rotation, test duration, and extraction
-settings. The raw source path is not stored; only its file name and SHA-256
-hash are recorded.
+settings. It also records the extractor version, exact Git commit and tags,
+clean/dirty source fingerprint, and `uv.lock` SHA-256 hash. The raw source path
+is not stored; only its file name and identity are recorded.
 
 The NPZ and QC files are created in a staging directory and validated before
 publication. The manifest is written last. A previous export is reused only
@@ -156,7 +157,33 @@ uv run --locked python extract_pylids.py --data-folder "/path/to/raw/300" --outp
 ```
 
 The duration limit and transformed-video hash are recorded in the manifest, so
-a short test export cannot be mistaken for a full export.
+a short test export cannot be mistaken for a full export. Short runs use source
+file size and modification time rather than reading each multi-gigabyte source
+in full just to hash it; the shortened analysis video is still hashed. Full
+extractions hash each raw eye video once and reuse that hash across both models.
+
+## Verified final extractions
+
+Every export records an `extractor_release` block. It is sufficient to identify
+the exact commit even during development, including a fingerprint of uncommitted
+changes. For final research exports, use a clean, version-tagged checkout and
+enable the release guard:
+
+```bash
+uv run --locked python extract_pylids.py --data-folder "/path/to/raw" --output-folder "/path/to/pylids_exports" --recursive --require-release
+```
+
+The guard runs before model loading and refuses an uncommitted, untagged, or
+unlocked checkout. To prepare release 0.3.0 after committing and testing it:
+
+```bash
+git tag -a v0.3.0 -m "GLARE-pylids-extractor 0.3.0"
+```
+
+The tag must point at the same commit as `HEAD`. Publish that tag with the
+repository or create the corresponding GitHub release. A verified manifest
+then contains `release_id: "v0.3.0"`, `is_release: true`, the full commit hash,
+and the lockfile hash. Keep `manifest.json` with every exported dataset.
 
 ## Work cache and performance
 
@@ -208,6 +235,7 @@ results = extractDataFolders(
     features=("eyelid", "pupil"),
     overwrite=False,
     testDurationSeconds=None,
+    requireRelease=True,
 )
 ```
 

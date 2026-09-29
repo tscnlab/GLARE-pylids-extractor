@@ -20,6 +20,7 @@ from pylidsPipeline.bundle import (
     videoMetadata,
     writeJsonAtomic,
 )
+from pylidsPipeline.provenance import getExtractorProvenance
 
 
 modelNames = {
@@ -64,6 +65,7 @@ def _extractionConfig(
     batchSize,
     rotate180,
     testDurationSeconds,
+    extractorProvenance,
 ):
     return {
         "feature": feature,
@@ -75,6 +77,7 @@ def _extractionConfig(
         "estimate_pupils": True,
         "estimate_eyelids": True,
         "contract_version": exportSchemaVersion,
+        "extractor_release": extractorProvenance,
     }
 
 
@@ -88,6 +91,8 @@ def extractOutput(
     testDurationSeconds=None,
     batchSize=8,
     overwrite=False,
+    sourceVideoSha256=None,
+    extractorProvenance=None,
 ):
     if feature not in modelNames:
         raise ValueError(f"Unknown Pylids feature: {feature}")
@@ -110,17 +115,32 @@ def extractOutput(
     if not sourceVideo.is_file():
         raise FileNotFoundError(f"Source video not found: {sourceVideo}")
 
+    if extractorProvenance is None:
+        extractorProvenance = getExtractorProvenance()
+    if sourceVideoSha256 is None and testDurationSeconds is None:
+        sourceVideoSha256 = sha256File(sourceVideo)
+    sourceStat = sourceVideo.stat()
+    inputIdentity = {
+        "size_bytes": sourceStat.st_size,
+        "modified_time_ns": sourceStat.st_mtime_ns,
+        "sha256": sourceVideoSha256,
+        "sha256_scope": (
+            "full_file"
+            if sourceVideoSha256 is not None
+            else "not_computed_for_short_test"
+        ),
+    }
     extractionConfig = _extractionConfig(
         feature,
         eyeId,
         batchSize,
         rotate180,
         testDurationSeconds,
+        extractorProvenance,
     )
-    inputHash = sha256File(sourceVideo)
     manifest = matchingExport(
         outputFolder,
-        inputHash,
+        inputIdentity,
         extractionConfig,
         __version__,
     )
@@ -139,6 +159,11 @@ def extractOutput(
 
     sourceMetadata = videoMetadata(sourceVideo)
     analysisMetadata = videoMetadata(analysisVideo)
+    analysisHash = (
+        sourceVideoSha256
+        if analysisVideo == sourceVideo and sourceVideoSha256 is not None
+        else sha256File(analysisVideo)
+    )
     outputFolder.parent.mkdir(parents=True, exist_ok=True)
     pylids = _loadPylids()
 
@@ -178,6 +203,7 @@ def extractOutput(
             "export_id": f"pylids-{feature}",
             "extractor": "glare-pylids-extractor",
             "extractor_version": __version__,
+            "extractor_release": extractorProvenance,
             "pylids_version": _packageVersion("pylids"),
             "pylids_source": _packageSource("pylids"),
             "deeplabcut_version": _packageVersion("deeplabcut"),
@@ -190,11 +216,12 @@ def extractOutput(
             "model_id": modelNames[feature],
             "eye_id": eyeId,
             "source_video_file": sourceVideo.name,
-            "input_video_sha256": inputHash,
+            "input_video_sha256": sourceVideoSha256,
+            "input_video_identity": inputIdentity,
             "source_video": sourceMetadata,
             "analysis_video": {
                 **analysisMetadata,
-                "sha256": sha256File(analysisVideo),
+                "sha256": analysisHash,
             },
             "extraction_config": extractionConfig,
             "npz_file": npzFile,

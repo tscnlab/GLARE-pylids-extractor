@@ -26,6 +26,7 @@ class ScriptTests(unittest.TestCase):
                         "--test-duration-seconds",
                         "2.5",
                         "--overwrite",
+                        "--require-release",
                         "--no-progress",
                     ]
                 )
@@ -35,6 +36,7 @@ class ScriptTests(unittest.TestCase):
             self.assertEqual(options["features"], ["pupil"])
             self.assertEqual(options["testDurationSeconds"], 2.5)
             self.assertTrue(options["overwrite"])
+            self.assertTrue(options["requireRelease"])
             self.assertFalse(options["progress"])
 
 
