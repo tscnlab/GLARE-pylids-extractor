@@ -244,3 +244,7 @@ results = extractDataFolders(
 ```bash
 uv run --locked python -m unittest discover -s tests -v
 ```
+
+## Pylids reference
+
+Biswas, A., Lescroart, M.D. A framework for generalizable neural networks for robust estimation of eyelids and pupils. Behav Res 56, 3959–3981 (2024). https://doi.org/10.3758/s13428-023-02266-3
