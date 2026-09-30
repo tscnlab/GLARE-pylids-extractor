@@ -12,6 +12,7 @@ projectRoot = Path(__file__).resolve().parents[1]
 
 
 def _git(root, *arguments):
+    """Run a read-only Git query and return stdout bytes on success."""
     try:
         completed = subprocess.run(
             ["git", "-C", str(root), *arguments],
@@ -26,6 +27,7 @@ def _git(root, *arguments):
 
 
 def _fileSha256(path):
+    """Return a file SHA-256 digest, or ``None`` when it cannot be read."""
     digest = hashlib.sha256()
     try:
         with Path(path).open("rb") as sourceFile:
@@ -37,6 +39,7 @@ def _fileSha256(path):
 
 
 def _dirtySourceFingerprint(root, commit, status):
+    """Hash committed, modified, and untracked source state reproducibly."""
     digest = hashlib.sha256()
     digest.update(commit.encode("ascii"))
     digest.update(status)
@@ -56,6 +59,7 @@ def _dirtySourceFingerprint(root, commit, status):
 
 
 def getExtractorProvenance(root=None):
+    """Return version, Git, dirty-tree, and lockfile provenance metadata."""
     root = Path(root or projectRoot).resolve()
     commitBytes = _git(root, "rev-parse", "HEAD")
     commit = commitBytes.decode("ascii").strip() if commitBytes else None
@@ -109,6 +113,7 @@ def getExtractorProvenance(root=None):
 
 
 def requireReleasedCheckout(provenance):
+    """Raise unless provenance describes a clean, locked, version-tagged tree."""
     problems = []
     if provenance.get("git_commit") is None:
         problems.append("the Git commit cannot be determined")
@@ -127,4 +132,3 @@ def requireReleasedCheckout(provenance):
             + ". Commit the intended source, tag that commit with the package "
             "version, and run again from the clean checkout."
         )
-

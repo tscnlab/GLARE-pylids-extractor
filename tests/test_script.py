@@ -1,3 +1,5 @@
+"""Tests for forwarding script arguments to the Pylids batch API."""
+
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,7 +9,10 @@ import extract_pylids
 
 
 class ScriptTests(unittest.TestCase):
+    """Verify command-line parsing and batch invocation."""
+
     def test_forwards_script_arguments(self):
+        """All supported script options are forwarded with correct types."""
         with tempfile.TemporaryDirectory() as temporaryDirectory:
             root = Path(temporaryDirectory)
             first = root / "300"

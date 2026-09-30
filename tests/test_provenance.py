@@ -1,3 +1,5 @@
+"""Tests for release identification and dirty-tree provenance."""
+
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,7 +9,10 @@ from pylidsPipeline import provenance
 
 
 class ProvenanceTests(unittest.TestCase):
+    """Verify clean release recognition and development fingerprints."""
+
     def test_clean_version_tag_is_a_verified_release(self):
+        """A clean matching tag and lockfile form verified provenance."""
         with tempfile.TemporaryDirectory() as temporaryDirectory:
             root = Path(temporaryDirectory)
             (root / "uv.lock").write_text("locked")
@@ -15,7 +20,7 @@ class ProvenanceTests(unittest.TestCase):
             responses = {
                 ("rev-parse", "HEAD"): f"{commit}\n".encode(),
                 ("status", "--porcelain=v1", "-z", "--untracked-files=all"): b"",
-                ("tag", "--points-at", "HEAD"): b"v0.1.0\n",
+                ("tag", "--points-at", "HEAD"): b"v0.1.1\n",
             }
 
             with patch.object(
@@ -26,20 +31,21 @@ class ProvenanceTests(unittest.TestCase):
                 result = provenance.getExtractorProvenance(root)
 
             self.assertTrue(result["is_release"])
-            self.assertEqual(result["release_id"], "v0.1.0")
+            self.assertEqual(result["release_id"], "v0.1.1")
             self.assertEqual(result["git_commit"], commit)
             self.assertFalse(result["working_tree_dirty"])
             self.assertIsNotNone(result["uv_lock_sha256"])
             provenance.requireReleasedCheckout(result)
 
     def test_dirty_checkout_has_unique_fingerprint_and_is_rejected(self):
+        """Dirty source gets a fingerprint and fails the release guard."""
         with tempfile.TemporaryDirectory() as temporaryDirectory:
             root = Path(temporaryDirectory)
             (root / "uv.lock").write_text("locked")
             responses = {
                 ("rev-parse", "HEAD"): ("b" * 40 + "\n").encode(),
                 ("status", "--porcelain=v1", "-z", "--untracked-files=all"): b" M file.py\0",
-                ("tag", "--points-at", "HEAD"): b"v0.1.0\n",
+                ("tag", "--points-at", "HEAD"): b"v0.1.1\n",
                 ("diff", "--binary", "HEAD", "--"): b"changed source",
                 ("ls-files", "--others", "--exclude-standard", "-z"): b"",
             }

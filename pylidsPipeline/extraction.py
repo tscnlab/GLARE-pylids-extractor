@@ -1,3 +1,5 @@
+"""Extract, validate, and persist one versioned Pylids feature bundle."""
+
 import importlib.metadata
 import json
 import os
@@ -30,12 +32,14 @@ modelNames = {
 
 
 def _loadPylids():
+    """Import and return Pylids only when a non-reused export needs the model."""
     import pylids
 
     return pylids
 
 
 def _packageVersion(packageName):
+    """Return an installed package version, or ``None`` when unavailable."""
     try:
         return importlib.metadata.version(packageName)
     except importlib.metadata.PackageNotFoundError:
@@ -43,6 +47,7 @@ def _packageVersion(packageName):
 
 
 def _packageSource(packageName):
+    """Return direct URL and revision metadata for an installed package."""
     try:
         directUrl = importlib.metadata.distribution(packageName).read_text(
             "direct_url.json"
@@ -67,6 +72,7 @@ def _extractionConfig(
     testDurationSeconds,
     extractorProvenance,
 ):
+    """Return the complete reproducible configuration for one feature export."""
     return {
         "feature": feature,
         "model": modelNames[feature],
@@ -94,6 +100,13 @@ def extractOutput(
     sourceVideoSha256=None,
     extractorProvenance=None,
 ):
+    """Create or reuse one validated Pylids NPZ, QC, and manifest bundle.
+
+    ``analysisVideo`` is the prepared model input while ``sourceVideo`` retains
+    raw-data identity. Eye, feature, batch, rotation, and test-duration inputs
+    are recorded in the manifest. The returned dictionary includes the NPZ
+    path and whether the existing bundle was reused.
+    """
     if feature not in modelNames:
         raise ValueError(f"Unknown Pylids feature: {feature}")
     if eyeId not in ("eye0", "eye1"):

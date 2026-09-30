@@ -1,8 +1,11 @@
+"""Prepare reusable rotated or shortened eye videos with FFmpeg."""
+
 import json
 import os
 import shutil
 import subprocess
 from pathlib import Path
+
 
 def _manifestFor(
     sourceVideo,
@@ -10,6 +13,7 @@ def _manifestFor(
     testDurationSeconds,
     sourceVideoSha256=None,
 ):
+    """Return source identity and transform settings for a prepared video."""
     sourceStat = sourceVideo.stat()
     return {
         "schema": 1,
@@ -23,6 +27,7 @@ def _manifestFor(
 
 
 def _readManifest(path):
+    """Read a preparation manifest, returning ``None`` when unavailable."""
     try:
         with path.open(encoding="utf-8") as manifestFile:
             return json.load(manifestFile)
@@ -40,6 +45,12 @@ def prepareAnalysisVideo(
     overwrite=False,
     sourceVideoSha256=None,
 ):
+    """Return a source video or a cached FFmpeg-prepared analysis video.
+
+    Eye0 rotation and optional leading-duration clipping are applied in
+    ``workFolder``. Source identity and transform settings control safe reuse;
+    the returned path always points to the video that Pylids should analyze.
+    """
     sourceVideo = Path(sourceVideo).resolve()
     if not sourceVideo.is_file():
         raise FileNotFoundError(f"Source video not found: {sourceVideo}")

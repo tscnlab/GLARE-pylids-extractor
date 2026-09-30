@@ -1,3 +1,5 @@
+"""Tests for Pylids array integrity and quality-control metrics."""
+
 import unittest
 
 import numpy as np
@@ -6,7 +8,10 @@ from pylidsPipeline.bundle import buildQc
 
 
 class PylidsQcTests(unittest.TestCase):
+    """Verify pupil and eyelid fit validation across frames."""
+
     def test_reports_valid_pupil_fits_from_pylids_ellipse_objects(self):
+        """Valid ellipse objects produce passing pupil-fit QC."""
         ellipses = np.array(
             [
                 {"center": [10.0, 11.0], "axes": [4.0, 3.0], "angle": 2.0},
@@ -31,6 +36,7 @@ class PylidsQcTests(unittest.TestCase):
         self.assertEqual(qc["valid_fit_fraction"], 1.0)
 
     def test_reports_invalid_eyelid_fit_frames(self):
+        """Non-finite eyelid coordinates are counted as invalid fits."""
         data = {
             "dlc_kpts_x": np.ones((2, 4)),
             "dlc_kpts_y": np.ones((2, 4)),
@@ -48,6 +54,7 @@ class PylidsQcTests(unittest.TestCase):
         self.assertEqual(qc["low_confidence_frame_count"], 1)
 
     def test_fails_inconsistent_array_lengths(self):
+        """Arrays with inconsistent frame counts fail integrity QC."""
         data = {
             "dlc_kpts_x": np.ones((2, 4)),
             "dlc_kpts_y": np.ones((1, 4)),

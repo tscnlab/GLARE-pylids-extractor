@@ -1,3 +1,5 @@
+"""Tests for portable Pupil Labs eye-video discovery."""
+
 import tempfile
 import unittest
 from pathlib import Path
@@ -6,6 +8,7 @@ from pylidsPipeline.discovery import discoverEyeVideos
 
 
 def createEyePair(folder):
+    """Create empty eye0 and eye1 video placeholders below a folder."""
     folder.mkdir(parents=True)
     eye0 = folder / "eye0.mp4"
     eye1 = folder / "eye1.mp4"
@@ -15,7 +18,10 @@ def createEyePair(folder):
 
 
 class EyeVideoDiscoveryTests(unittest.TestCase):
+    """Verify eye-pair discovery, participant IDs, and ambiguity errors."""
+
     def test_discovers_nested_eye_pair_for_one_participant(self):
+        """Direct participant mode finds a complete nested eye pair."""
         with tempfile.TemporaryDirectory() as temporaryDirectory:
             participant = Path(temporaryDirectory) / "300"
             eye0, eye1 = createEyePair(participant / "session" / "000")
@@ -30,6 +36,7 @@ class EyeVideoDiscoveryTests(unittest.TestCase):
             self.assertFalse(discovered[1].rotate180)
 
     def test_accepts_multiple_selected_participant_folders(self):
+        """Multiple explicitly selected participant folders are accepted."""
         with tempfile.TemporaryDirectory() as temporaryDirectory:
             root = Path(temporaryDirectory)
             first = root / "300"
@@ -45,6 +52,7 @@ class EyeVideoDiscoveryTests(unittest.TestCase):
             )
 
     def test_recursive_mode_uses_first_folder_as_participant(self):
+        """Recursive mode takes participant IDs from the first directory."""
         with tempfile.TemporaryDirectory() as temporaryDirectory:
             root = Path(temporaryDirectory) / "raw"
             createEyePair(root / "300" / "session" / "000")
@@ -58,6 +66,7 @@ class EyeVideoDiscoveryTests(unittest.TestCase):
             )
 
     def test_ignores_hidden_files_and_directories(self):
+        """Hidden sidecars and hidden archives do not create duplicates."""
         with tempfile.TemporaryDirectory() as temporaryDirectory:
             participant = Path(temporaryDirectory) / "300"
             createEyePair(participant)
@@ -70,6 +79,7 @@ class EyeVideoDiscoveryTests(unittest.TestCase):
             self.assertEqual(len(discovered), 2)
 
     def test_rejects_missing_eye(self):
+        """A participant missing either required eye video is rejected."""
         with tempfile.TemporaryDirectory() as temporaryDirectory:
             participant = Path(temporaryDirectory) / "300"
             participant.mkdir()
@@ -79,6 +89,7 @@ class EyeVideoDiscoveryTests(unittest.TestCase):
                 discoverEyeVideos(participant)
 
     def test_rejects_duplicate_eye_video(self):
+        """Multiple videos for the same eye are rejected as ambiguous."""
         with tempfile.TemporaryDirectory() as temporaryDirectory:
             participant = Path(temporaryDirectory) / "300"
             createEyePair(participant / "first")

@@ -1,3 +1,5 @@
+"""Tests for reusable FFmpeg eye-video preprocessing."""
+
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,7 +10,10 @@ from pylidsPipeline.preprocessing import prepareAnalysisVideo
 
 
 class AnalysisVideoTests(unittest.TestCase):
+    """Verify passthrough, transforms, caching, and FFmpeg errors."""
+
     def test_eye1_full_video_needs_no_preprocessing(self):
+        """An unrotated full eye1 video is returned without FFmpeg."""
         with tempfile.TemporaryDirectory() as temporaryDirectory:
             source = Path(temporaryDirectory) / "eye1.mp4"
             source.touch()
@@ -23,6 +28,7 @@ class AnalysisVideoTests(unittest.TestCase):
             self.assertEqual(result, source.resolve())
 
     def test_ffmpeg_rotates_eye0_and_limits_short_test_video(self):
+        """FFmpeg receives both eye0 rotation and duration arguments."""
         with tempfile.TemporaryDirectory() as temporaryDirectory:
             root = Path(temporaryDirectory)
             source = root / "eye0.mp4"
@@ -30,6 +36,7 @@ class AnalysisVideoTests(unittest.TestCase):
             commands = []
 
             def fakeRun(command, **options):
+                """Record FFmpeg arguments and create its expected output."""
                 commands.append(command)
                 Path(command[-1]).write_bytes(b"prepared")
                 return CompletedProcess(command, 0, "", "")
@@ -52,12 +59,14 @@ class AnalysisVideoTests(unittest.TestCase):
             self.assertIn("5", commands[0])
 
     def test_matching_prepared_video_is_reused(self):
+        """A prepared video with matching manifest is reused unchanged."""
         with tempfile.TemporaryDirectory() as temporaryDirectory:
             root = Path(temporaryDirectory)
             source = root / "eye0.mp4"
             source.write_bytes(b"source")
 
             def fakeRun(command, **options):
+                """Create a deterministic prepared-video placeholder."""
                 Path(command[-1]).write_bytes(b"prepared")
                 return CompletedProcess(command, 0, "", "")
 
@@ -76,6 +85,7 @@ class AnalysisVideoTests(unittest.TestCase):
             self.assertEqual(run.call_count, 1)
 
     def test_ffmpeg_failure_has_actionable_error(self):
+        """FFmpeg stderr is included when preprocessing fails."""
         with tempfile.TemporaryDirectory() as temporaryDirectory:
             root = Path(temporaryDirectory)
             source = root / "eye0.mp4"

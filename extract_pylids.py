@@ -1,3 +1,5 @@
+"""Run reproducible eyelid and pupil extraction from Pupil Labs videos."""
+
 import argparse
 import json
 import sys
@@ -11,6 +13,7 @@ from pylidsPipeline.batch import extractDataFolders
 
 
 def buildParser():
+    """Build and return the argument parser for the extraction script."""
     parser = argparse.ArgumentParser(
         description="Extract eyelid and pupil data from Pupil Labs eye videos."
     )
@@ -73,6 +76,7 @@ def buildParser():
 
 
 def main(arguments=None):
+    """Parse optional arguments, run extraction, print JSON, and return results."""
     args = buildParser().parse_args(arguments)
     results = extractDataFolders(
         dataFolders=args.data_folder,

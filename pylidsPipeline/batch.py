@@ -1,3 +1,5 @@
+"""Coordinate discovery, preprocessing, and Pylids feature extraction."""
+
 import sys
 from pathlib import Path
 
@@ -15,6 +17,7 @@ featureOrder = ("eyelid", "pupil")
 
 
 def _normalizeFeatures(features):
+    """Validate feature names and return them in deterministic model order."""
     if isinstance(features, str):
         features = (features,)
     requested = set(features)
@@ -35,6 +38,13 @@ def extractDataFolders(
     progress=True,
     requireRelease=False,
 ):
+    """Extract requested Pylids features from one or more participant folders.
+
+    ``dataFolders`` identifies participants or recursive participant roots and
+    ``outputFolder`` receives eye/feature bundles. Prepared video clips and
+    source hashes are shared across requested features. The returned list has
+    one result dictionary per participant, eye, and feature.
+    """
     features = _normalizeFeatures(features)
     if batchSize < 1:
         raise ValueError("batchSize must be at least one")

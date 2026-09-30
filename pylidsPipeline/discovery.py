@@ -1,3 +1,5 @@
+"""Discover complete, unambiguous Pupil Labs eye-video pairs."""
+
 import stat
 from dataclasses import dataclass
 from pathlib import Path
@@ -8,6 +10,8 @@ eyeFileNames = ("eye0.mp4", "eye1.mp4")
 
 @dataclass(frozen=True)
 class EyeVideo:
+    """Describe one participant eye video and its required rotation."""
+
     participantId: str
     eyeId: str
     videoPath: Path
@@ -15,6 +19,7 @@ class EyeVideo:
 
 
 def _normalizeFolders(dataFolders):
+    """Resolve input folders and return a validated non-empty tuple."""
     if isinstance(dataFolders, (str, Path)):
         dataFolders = (dataFolders,)
     folders = tuple(Path(folder).resolve() for folder in dataFolders)
@@ -27,6 +32,7 @@ def _normalizeFolders(dataFolders):
 
 
 def _isHidden(path, root):
+    """Return whether a path or any relative parent is hidden."""
     current = root
     for part in path.relative_to(root).parts:
         current = current / part
@@ -39,6 +45,7 @@ def _isHidden(path, root):
 
 
 def _findEyeVideos(root):
+    """Return deterministically sorted visible eye0/eye1 videos below a root."""
     return sorted(
         (
             path
@@ -52,6 +59,7 @@ def _findEyeVideos(root):
 
 
 def _validateParticipants(participants):
+    """Validate complete eye pairs and return normalized ``EyeVideo`` records."""
     if not participants:
         raise FileNotFoundError("No eye0.mp4 or eye1.mp4 files were found")
 
@@ -90,7 +98,12 @@ def _validateParticipants(participants):
 
 
 def discoverEyeVideos(dataFolders, recursive=False):
-    """Find exactly one eye0.mp4 and eye1.mp4 for each participant."""
+    """Find exactly one eye0.mp4 and eye1.mp4 for each participant.
+
+    ``dataFolders`` may identify participants directly or roots whose first
+    directory level supplies participant IDs when ``recursive`` is true. The
+    returned records are sorted and include the eye0 rotation requirement.
+    """
     folders = _normalizeFolders(dataFolders)
     participants = {}
 

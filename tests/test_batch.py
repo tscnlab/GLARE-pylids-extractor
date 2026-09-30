@@ -1,3 +1,5 @@
+"""Tests for multi-eye and multi-feature Pylids batch orchestration."""
+
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,7 +9,10 @@ from pylidsPipeline.batch import extractDataFolders
 
 
 class BatchExtractionTests(unittest.TestCase):
+    """Verify feature defaults, output paths, hashing, and option forwarding."""
+
     def test_defaults_to_both_features_and_requested_output_layout(self):
+        """Default extraction schedules both features for both eyes."""
         with tempfile.TemporaryDirectory() as temporaryDirectory:
             root = Path(temporaryDirectory)
             participant = root / "300"
@@ -18,6 +23,7 @@ class BatchExtractionTests(unittest.TestCase):
             calls = []
 
             def fakeExtractOutput(**options):
+                """Record extraction options and return a synthetic result."""
                 calls.append(options)
                 return {
                     "output": str(Path(options["outputFolder"]) / "dlc_annotation.npz"),
@@ -69,6 +75,7 @@ class BatchExtractionTests(unittest.TestCase):
             self.assertEqual(len(results), 4)
 
     def test_full_run_hashes_each_eye_once_for_both_features(self):
+        """A full run shares one source hash per eye across both features."""
         with tempfile.TemporaryDirectory() as temporaryDirectory:
             root = Path(temporaryDirectory)
             participant = root / "300"
@@ -104,6 +111,7 @@ class BatchExtractionTests(unittest.TestCase):
             )
 
     def test_accepts_one_feature_as_string(self):
+        """A scalar feature name schedules only that feature."""
         with tempfile.TemporaryDirectory() as temporaryDirectory:
             root = Path(temporaryDirectory)
             participant = root / "300"
@@ -135,6 +143,7 @@ class BatchExtractionTests(unittest.TestCase):
             self.assertTrue(all(result["feature"] == "pupil" for result in results))
 
     def test_passes_source_and_transform_settings_to_extraction(self):
+        """Prepared-video identity and transform settings reach extraction."""
         with tempfile.TemporaryDirectory() as temporaryDirectory:
             root = Path(temporaryDirectory)
             participant = root / "300"

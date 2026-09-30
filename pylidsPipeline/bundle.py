@@ -1,3 +1,5 @@
+"""Validate Pylids arrays and provide bundle QC and integrity helpers."""
+
 import hashlib
 import json
 import math
@@ -20,6 +22,7 @@ lowConfidenceThreshold = 0.5
 
 
 def sha256File(path, chunkSize=1024 * 1024):
+    """Return the SHA-256 digest of a file read in configurable chunks."""
     digest = hashlib.sha256()
     with Path(path).open("rb") as sourceFile:
         for chunk in iter(lambda: sourceFile.read(chunkSize), b""):
@@ -28,6 +31,7 @@ def sha256File(path, chunkSize=1024 * 1024):
 
 
 def writeJsonAtomic(value, path):
+    """Serialize a JSON-compatible value and atomically replace the target."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     temporaryPath = path.with_name(f".{path.name}.{os.getpid()}.tmp")
@@ -42,10 +46,12 @@ def writeJsonAtomic(value, path):
 
 
 def utcNow():
+    """Return the current timezone-aware UTC time in ISO 8601 format."""
     return datetime.now(timezone.utc).isoformat()
 
 
 def runtimeMetadata():
+    """Return portable Python and operating-system runtime metadata."""
     return {
         "python": platform.python_version(),
         "system": platform.system(),
@@ -55,6 +61,7 @@ def runtimeMetadata():
 
 
 def ffmpegVersion():
+    """Return FFmpeg's version banner, or ``None`` when it is unavailable."""
     executable = shutil.which("ffmpeg")
     if executable is None:
         return None
@@ -74,6 +81,7 @@ def ffmpegVersion():
 
 
 def videoMetadata(path):
+    """Read a video and return normalized dimensions and timing metadata."""
     import cv2
 
     path = Path(path)
@@ -100,6 +108,7 @@ def videoMetadata(path):
 
 
 def validateNpzArchive(path):
+    """Raise when a Pylids NPZ is unreadable, corrupt, or contains no arrays."""
     path = Path(path)
     if not zipfile.is_zipfile(path):
         raise ValueError(f"Pylids output is not a readable NPZ archive: {path}")
@@ -111,6 +120,7 @@ def validateNpzArchive(path):
 
 
 def _finiteStatistics(array):
+    """Return finite-value counts for a numeric array, or no metrics otherwise."""
     array = np.asarray(array)
     if array.dtype.kind not in "biufc":
         return {}
@@ -125,6 +135,7 @@ def _finiteStatistics(array):
 
 
 def _arraySummary(value):
+    """Return shape, dtype, and finite-value metadata for one array-like value."""
     array = np.asarray(value)
     return {
         "shape": list(array.shape),
@@ -134,18 +145,21 @@ def _arraySummary(value):
 
 
 def _meanOrNone(values):
+    """Return the mean of finite values, or ``None`` when none exist."""
     values = np.asarray(values, dtype=float)
     finiteValues = values[np.isfinite(values)]
     return float(finiteValues.mean()) if finiteValues.size else None
 
 
 def _medianOrNone(values):
+    """Return the median of finite values, or ``None`` when none exist."""
     values = np.asarray(values, dtype=float)
     finiteValues = values[np.isfinite(values)]
     return float(np.median(finiteValues)) if finiteValues.size else None
 
 
 def _perFrameConfidence(outputData, frameCount):
+    """Return mean DLC confidence per frame, using NaN for invalid input."""
     if "dlc_confidence" not in outputData:
         return np.full(frameCount, np.nan)
     confidence = np.asarray(outputData["dlc_confidence"], dtype=float)
@@ -161,6 +175,7 @@ def _perFrameConfidence(outputData, frameCount):
 
 
 def _allFiniteByFrame(value, frameCount):
+    """Return a mask indicating frames whose values are all finite."""
     try:
         array = np.asarray(value, dtype=float)
     except (TypeError, ValueError):
@@ -171,6 +186,7 @@ def _allFiniteByFrame(value, frameCount):
 
 
 def _positiveByFrame(value, frameCount):
+    """Return a mask indicating frames whose values are finite and positive."""
     try:
         array = np.asarray(value, dtype=float)
     except (TypeError, ValueError):
@@ -182,6 +198,7 @@ def _positiveByFrame(value, frameCount):
 
 
 def _ellipseValid(outputData, frameCount):
+    """Return a mask of geometrically valid pupil ellipses for each frame."""
     if "ellipse" in outputData:
         ellipses = np.asarray(outputData["ellipse"], dtype=object)
         if ellipses.ndim == 0 or ellipses.shape[0] != frameCount:
@@ -205,6 +222,7 @@ def _ellipseValid(outputData, frameCount):
 
 
 def _requiredArrays(feature, outputData):
+    """Return array names required to validate the selected feature output."""
     required = ["dlc_kpts_x", "dlc_kpts_y", "dlc_confidence"]
     if feature == "eyelid":
         required.extend(["eyelid_up_y", "eyelid_lo_y", "eyelid_x"])
@@ -216,6 +234,7 @@ def _requiredArrays(feature, outputData):
 
 
 def buildQc(outputData, feature):
+    """Validate Pylids output arrays and return integrity and quality metrics."""
     if feature not in ("eyelid", "pupil"):
         raise ValueError(f"Unknown Pylids feature: {feature}")
     if not isinstance(outputData, dict):
@@ -297,6 +316,7 @@ def buildQc(outputData, feature):
 
 
 def readManifest(outputFolder):
+    """Read a bundle manifest dictionary, returning empty data when invalid."""
     try:
         return json.loads(
             (Path(outputFolder) / manifestFile).read_text(encoding="utf-8")
@@ -306,6 +326,7 @@ def readManifest(outputFolder):
 
 
 def matchingExport(outputFolder, inputIdentity, extractionConfig, extractorVersion):
+    """Return a verified matching Pylids manifest, or ``None``."""
     outputFolder = Path(outputFolder)
     paths = {
         "npz": outputFolder / npzFile,

@@ -1,3 +1,5 @@
+"""Tests for Pylids feature bundle extraction and integrity reuse."""
+
 import json
 import tempfile
 import unittest
@@ -10,6 +12,7 @@ from pylidsPipeline.extraction import extractOutput
 
 
 def eyelidOutput(frameCount=2):
+    """Return a minimal valid eyelid result with the requested frame count."""
     return {
         "dlc_kpts_x": np.ones((frameCount, 4)),
         "dlc_kpts_y": np.ones((frameCount, 4)),
@@ -22,6 +25,7 @@ def eyelidOutput(frameCount=2):
 
 
 def videoMetadata():
+    """Return deterministic video metadata used by extraction tests."""
     return {
         "fps": 120.0,
         "frame_count": 2,
@@ -32,7 +36,10 @@ def videoMetadata():
 
 
 class PylidsExtractionTests(unittest.TestCase):
+    """Verify NPZ/QC/manifest creation, reuse, and tamper detection."""
+
     def test_writes_validated_npz_qc_and_manifest_bundle(self):
+        """A valid model result creates a complete hashed bundle."""
         with tempfile.TemporaryDirectory() as temporaryDirectory:
             root = Path(temporaryDirectory)
             video = root / "eye0.mp4"
@@ -42,6 +49,7 @@ class PylidsExtractionTests(unittest.TestCase):
             data = eyelidOutput()
 
             def fakeAnalyze(**options):
+                """Write a valid NPZ and return matching eyelid arrays."""
                 np.savez(Path(options["dest_folder"]) / "dlc_annotation.npz", **data)
                 return data
 
@@ -78,6 +86,7 @@ class PylidsExtractionTests(unittest.TestCase):
             self.assertFalse(result["reused"])
 
     def test_matching_complete_output_is_reused_without_loading_pylids(self):
+        """A verified bundle is reused without importing the model."""
         with tempfile.TemporaryDirectory() as temporaryDirectory:
             root = Path(temporaryDirectory)
             video = root / "eye1.mp4"
@@ -87,6 +96,7 @@ class PylidsExtractionTests(unittest.TestCase):
             data = eyelidOutput()
 
             def fakeAnalyze(**options):
+                """Write the initial valid NPZ used for the reuse check."""
                 np.savez(Path(options["dest_folder"]) / "dlc_annotation.npz", **data)
                 return data
 
@@ -107,6 +117,7 @@ class PylidsExtractionTests(unittest.TestCase):
             self.assertTrue(result["reused"])
 
     def test_tampered_npz_is_not_reused(self):
+        """Changing an NPZ after export prevents silent bundle reuse."""
         with tempfile.TemporaryDirectory() as temporaryDirectory:
             root = Path(temporaryDirectory)
             video = root / "eye1.mp4"
@@ -116,6 +127,7 @@ class PylidsExtractionTests(unittest.TestCase):
             data = eyelidOutput()
 
             def fakeAnalyze(**options):
+                """Write a valid NPZ before the test tampers with it."""
                 np.savez(Path(options["dest_folder"]) / "dlc_annotation.npz", **data)
                 return data
 
