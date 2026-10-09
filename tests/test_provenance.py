@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from pylidsPipeline import provenance
+from pylidsPipeline import __version__
 
 
 class ProvenanceTests(unittest.TestCase):
@@ -20,7 +21,7 @@ class ProvenanceTests(unittest.TestCase):
             responses = {
                 ("rev-parse", "HEAD"): f"{commit}\n".encode(),
                 ("status", "--porcelain=v1", "-z", "--untracked-files=all"): b"",
-                ("tag", "--points-at", "HEAD"): b"v0.1.1\n",
+                ("tag", "--points-at", "HEAD"): f"v{__version__}\n".encode(),
             }
 
             with patch.object(
@@ -31,7 +32,7 @@ class ProvenanceTests(unittest.TestCase):
                 result = provenance.getExtractorProvenance(root)
 
             self.assertTrue(result["is_release"])
-            self.assertEqual(result["release_id"], "v0.1.1")
+            self.assertEqual(result["release_id"], f"v{__version__}")
             self.assertEqual(result["git_commit"], commit)
             self.assertFalse(result["working_tree_dirty"])
             self.assertIsNotNone(result["uv_lock_sha256"])
@@ -45,7 +46,7 @@ class ProvenanceTests(unittest.TestCase):
             responses = {
                 ("rev-parse", "HEAD"): ("b" * 40 + "\n").encode(),
                 ("status", "--porcelain=v1", "-z", "--untracked-files=all"): b" M file.py\0",
-                ("tag", "--points-at", "HEAD"): b"v0.1.1\n",
+                ("tag", "--points-at", "HEAD"): f"v{__version__}\n".encode(),
                 ("diff", "--binary", "HEAD", "--"): b"changed source",
                 ("ls-files", "--others", "--exclude-standard", "-z"): b"",
             }

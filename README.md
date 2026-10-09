@@ -126,6 +126,55 @@ structurally consistent. `quality_status: "warning"` means the export is
 readable but warrants inspection, for example because no valid fits were
 produced.
 
+### Every field in `dlc_annotation.npz` (schema 1.1.0)
+
+This extractor creates **no CSV files**. Measurements are the unchanged NumPy
+arrays produced by the pinned Pylids implementation, in `dlc_annotation.npz`.
+The following is the complete field dictionary for the two configured models.
+`N` is the number of analyzed frames, `K` is 32 eyelid keypoints or 16 pupil
+keypoints, and `S` is 100 samples along each fitted eyelid curve.
+
+| Field | Present in | Shape / units | Meaning |
+| --- | --- | --- | --- |
+| `dlc_kpts_x` | Both | N × K, pixels | Raw DLC keypoint horizontal coordinates, in model keypoint order. |
+| `dlc_kpts_y` | Both | N × K, pixels | Raw DLC keypoint vertical coordinates; image y increases downwards. |
+| `dlc_confidence` | Both | N × K, score | DLC likelihood for each keypoint, conventionally 0–1. Not pupil-fit validity. |
+| `eyelid_up_y` | Eyelid | N × S, pixels | Fitted upper-eyelid y values at the corresponding `eyelid_x` positions. |
+| `eyelid_lo_y` | Eyelid | N × S, pixels | Fitted lower-eyelid y values at the corresponding `eyelid_x` positions. |
+| `eyelid_x` | Eyelid | N × S, pixels | Horizontal sampling grid for both curves; the pinned fitter samples from the minimum keypoint x minus 10 to the maximum plus 10. |
+| `ellipse` | Pupil | N, object dictionaries | One fitted pupil ellipse per frame; all three nested fields are defined below. |
+| `confidence` | Pupil | N, score | Arithmetic mean of the 16 pupil-keypoint DLC confidences, not a separate calibrated fit confidence. |
+| `norm_pos` | Pupil | N × 2, dimensionless | Ellipse center `[x / image_width, y / image_height]`, as computed by Pylids; y is not inverted. |
+| `diameter` | Pupil | N, pixels | Mean of the two full ellipse-axis lengths: `(axes[0] + axes[1]) / 2`. Not millimetres. |
+| `id` | Both | N, integer | Pupil Labs eye ID: 0 for `eye0`, 1 for `eye1`. |
+
+| Nested `ellipse` field | Units | Meaning |
+| --- | --- | --- |
+| `center` | Pixels | `[x, y]` of the fitted ellipse center. |
+| `axes` | Pixels | `[2a, 2b]`, the two full axis lengths, not semi-axes; do not assume the first is always the major axis. |
+| `angle` | Degrees | Ellipse rotation parameter, converted from the fitter's radians. |
+
+All coordinates refer to the **analysis image**: `eye0` is rotated 180° before
+inference, whereas `eye1` is not. The fields are not transformed back to the
+unrotated source image. Failed eyelid fits are retained as NaN curves. The
+pinned pupil fitter can return zero center/axes/diameter for a failed fit;
+nonzero confidence alone does not make that fit valid. Consult `qc.json` and
+retain these failures for explicit downstream filtering.
+
+No explicit `frame_index` or `timestamp` array is added by this wrapper. Array
+row `i` corresponds to frame `i` of the analyzed eye video, starting at zero.
+A short test starts at frame zero and contains only the leading subset.
+Synchronization with eye-camera timestamps is a downstream step; do not align
+a short test by stretching its rows across the entire recording. Eyelid
+aperture is also a downstream calculation, not an exported field.
+
+Although both Pylids estimation flags are enabled, each configured model only
+produces its own geometry: the eyelid bundle does not contain pupil fields and
+the pupil bundle does not contain eyelid curves. The wrapper does not request
+Pylids' optional timestamp input or auxiliary DLC CSV/video outputs. Array
+names, actual shapes and data types for a particular export are also enumerated
+in `qc.json` under `array_summaries`.
+
 `manifest.json` records the source-video hash, output hashes, model and package
 versions and source revision, FFmpeg version, operating system, machine
 architecture, video metadata, rotation, test duration, and extraction
@@ -145,8 +194,8 @@ Replace a conflicting export explicitly:
 uv run --locked python extract_pylids.py --data-folder "/path/to/raw/300" --output-folder "/path/to/pylids_exports" --overwrite
 ```
 
-Existing NPZ-only exports from earlier releases need one `--overwrite` run to
-receive QC and manifest files.
+Earlier development exports are not migrated. Use a fresh output folder or
+explicitly regenerate them with `--overwrite` when the export contract changes.
 
 ## Short validation runs
 
@@ -174,16 +223,15 @@ uv run --locked python extract_pylids.py --data-folder "/path/to/raw" --output-f
 ```
 
 The guard runs before model loading and refuses an uncommitted, untagged, or
-unlocked checkout. To prepare release 0.1.1 after committing and testing it:
+unlocked checkout. All extractors use `0.x.x` development versions until they
+are ready for their first stable `1.0.0` releases. Development tags identify
+reproducible snapshots, not a backward-compatibility promise.
 
-```bash
-git tag -a v0.1.1 -m "GLARE-pylids-extractor 0.1.1"
-```
-
-The tag must point at the same commit as `HEAD`. Publish that tag with the
-repository or create the corresponding GitHub release. A verified manifest
-then contains `release_id: "v0.1.1"`, `is_release: true`, the full commit hash,
-and the lockfile hash. Keep `manifest.json` with every exported dataset.
+At stable release preparation, align the package version and lockfile with
+`1.0.0`, test and commit the source, then tag that commit `v1.0.0` and publish it. The
+release guard requires the tag matching the package version to point at `HEAD`.
+A verified manifest records that release ID, `is_release: true`, the full
+commit hash and lockfile hash. Keep `manifest.json` with every exported dataset.
 
 ## Work cache and performance
 
