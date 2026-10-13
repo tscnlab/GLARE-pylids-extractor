@@ -28,7 +28,7 @@ class AnalysisVideoTests(unittest.TestCase):
             self.assertEqual(result, source.resolve())
 
     def test_ffmpeg_rotates_eye0_and_limits_short_test_video(self):
-        """FFmpeg receives both eye0 rotation and duration arguments."""
+        """FFmpeg receives frame trim, timestamp reset, rotation, and count."""
         with tempfile.TemporaryDirectory() as temporaryDirectory:
             root = Path(temporaryDirectory)
             source = root / "eye0.mp4"
@@ -51,12 +51,44 @@ class AnalysisVideoTests(unittest.TestCase):
                     "300",
                     "eye0",
                     rotate180=True,
-                    testDurationSeconds=5,
+                    testStartFrame=120,
+                    testDurationFrames=300,
                 )
 
             self.assertTrue(result.is_file())
-            self.assertIn("hflip,vflip", commands[0])
-            self.assertIn("5", commands[0])
+            filterExpression = commands[0][commands[0].index("-vf") + 1]
+            self.assertIn("hflip,vflip", filterExpression)
+            self.assertIn("trim=start_frame=120:end_frame=420", filterExpression)
+            self.assertIn("setpts=PTS-STARTPTS", filterExpression)
+
+    def test_start_frame_without_duration_uses_all_remaining_frames(self):
+        """Omitting a frame count trims from the selected frame to the end."""
+        with tempfile.TemporaryDirectory() as temporaryDirectory:
+            root = Path(temporaryDirectory)
+            source = Path(temporaryDirectory) / "eye1.mp4"
+            source.write_bytes(b"source")
+
+            def fakeRun(command, **options):
+                """Create the expected prepared-video placeholder."""
+                Path(command[-1]).write_bytes(b"prepared")
+                return CompletedProcess(command, 0, "", "")
+
+            with (
+                patch("pylidsPipeline.preprocessing.shutil.which", return_value="ffmpeg"),
+                patch("pylidsPipeline.preprocessing.subprocess.run", side_effect=fakeRun) as run,
+            ):
+                prepareAnalysisVideo(
+                    source,
+                    root / "work",
+                    "300",
+                    "eye1",
+                    testStartFrame=1,
+                )
+
+            command = run.call_args.args[0]
+            filterExpression = command[command.index("-vf") + 1]
+            self.assertIn("trim=start_frame=1", filterExpression)
+            self.assertNotIn("end_frame", filterExpression)
 
     def test_matching_prepared_video_is_reused(self):
         """A prepared video with matching manifest is reused unchanged."""

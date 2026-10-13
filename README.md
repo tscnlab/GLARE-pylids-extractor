@@ -163,7 +163,9 @@ retain these failures for explicit downstream filtering.
 
 No explicit `frame_index` or `timestamp` array is added by this wrapper. Array
 row `i` corresponds to frame `i` of the analyzed eye video, starting at zero.
-A short test starts at frame zero and contains only the leading subset.
+A short test may start at source frame `N`; its array row `i` then corresponds
+to source frame `N + i`. The zero-based `N` is recorded as `test_start_frame`
+in the manifest.
 Synchronization with eye-camera timestamps is a downstream step; do not align
 a short test by stretching its rows across the entire recording. Eyelid
 aperture is also a downstream calculation, not an exported field.
@@ -177,8 +179,8 @@ in `qc.json` under `array_summaries`.
 
 `manifest.json` records the source-video hash, output hashes, model and package
 versions and source revision, FFmpeg version, operating system, machine
-architecture, video metadata, rotation, test duration, and extraction
-settings. It also records the extractor version, exact Git commit and tags,
+architecture, video frame/dimension metadata, rotation, test frame bounds, and
+extraction settings. It also records the extractor version, exact Git commit and tags,
 clean/dirty source fingerprint, and `uv.lock` SHA-256 hash. The raw source path
 is not stored; only its file name and identity are recorded.
 
@@ -199,14 +201,19 @@ explicitly regenerate them with `--overwrite` when the export contract changes.
 
 ## Short validation runs
 
-Analyze only the beginning of each video before committing to a full run:
+Analyze a short segment of each video before committing to a full run:
 
 ```bash
-uv run --locked python extract_pylids.py --data-folder "/path/to/raw/300" --output-folder "/path/to/test_exports" --test-duration-seconds 5 --overwrite
+uv run --locked python extract_pylids.py \
+  --data-folder "/path/to/raw/300" --output-folder "/path/to/test_exports" \
+  --test-start-frame 1200 --test-duration-frames 600 --overwrite
 ```
 
-The duration limit and transformed-video hash are recorded in the manifest, so
-a short test export cannot be mistaken for a full export. Short runs use source
+`--test-start-frame` is zero-based and defaults to `0`.
+`--test-duration-frames` is the number of frames to analyze and defaults to all
+remaining frames. The frame count, start frame, and transformed-video hash are
+recorded in the manifest, so a short test export cannot be mistaken for a full
+export. Short runs use source
 file size and modification time rather than reading each multi-gigabyte source
 in full just to hash it; the shortened analysis video is still hashed. Full
 extractions hash each raw eye video once and reuse that hash across both models.
@@ -282,7 +289,8 @@ results = extractDataFolders(
     outputFolder="/path/to/pylids_exports",
     features=("eyelid", "pupil"),
     overwrite=False,
-    testDurationSeconds=None,
+    testStartFrame=0,
+    testDurationFrames=None,
     requireRelease=True,
 )
 ```

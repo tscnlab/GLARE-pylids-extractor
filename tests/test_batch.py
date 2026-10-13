@@ -40,7 +40,7 @@ class BatchExtractionTests(unittest.TestCase):
                 results = extractDataFolders(
                     participant,
                     output,
-                    testDurationSeconds=3,
+                    testDurationFrames=300,
                     progress=False,
                 )
 
@@ -156,7 +156,7 @@ class BatchExtractionTests(unittest.TestCase):
                 patch(
                     "pylidsPipeline.batch.prepareAnalysisVideo",
                     side_effect=lambda **options: options["sourceVideo"],
-                ),
+                ) as prepare,
                 patch(
                     "pylidsPipeline.batch.extractOutput",
                     side_effect=lambda **options: {
@@ -169,7 +169,8 @@ class BatchExtractionTests(unittest.TestCase):
                     participant,
                     output,
                     features="eyelid",
-                    testDurationSeconds=2,
+                    testStartFrame=120,
+                    testDurationFrames=240,
                     progress=False,
                 )
 
@@ -181,7 +182,20 @@ class BatchExtractionTests(unittest.TestCase):
             )
             self.assertTrue(firstOptions["rotate180"])
             self.assertFalse(secondOptions["rotate180"])
-            self.assertEqual(firstOptions["testDurationSeconds"], 2)
+            self.assertEqual(firstOptions["testStartFrame"], 120)
+            self.assertEqual(firstOptions["testDurationFrames"], 240)
+            self.assertTrue(
+                all(
+                    call.kwargs["testStartFrame"] == 120
+                    for call in prepare.call_args_list
+                )
+            )
+            self.assertTrue(
+                all(
+                    call.kwargs["testDurationFrames"] == 240
+                    for call in prepare.call_args_list
+                )
+            )
             self.assertTrue(all(result["reused"] for result in results))
 
 

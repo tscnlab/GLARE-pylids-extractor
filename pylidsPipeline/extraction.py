@@ -69,7 +69,8 @@ def _extractionConfig(
     eyeId,
     batchSize,
     rotate180,
-    testDurationSeconds,
+    testStartFrame,
+    testDurationFrames,
     extractorProvenance,
 ):
     """Return the complete reproducible configuration for one feature export."""
@@ -79,7 +80,8 @@ def _extractionConfig(
         "eye_id": eyeId,
         "batch_size": batchSize,
         "rotate_180": bool(rotate180),
-        "test_duration_seconds": testDurationSeconds,
+        "test_start_frame": testStartFrame,
+        "test_duration_frames": testDurationFrames,
         "estimate_pupils": True,
         "estimate_eyelids": True,
         "contract_version": exportSchemaVersion,
@@ -94,7 +96,8 @@ def extractOutput(
     feature,
     sourceVideo=None,
     rotate180=False,
-    testDurationSeconds=None,
+    testStartFrame=0,
+    testDurationFrames=None,
     batchSize=8,
     overwrite=False,
     sourceVideoSha256=None,
@@ -103,7 +106,7 @@ def extractOutput(
     """Create or reuse one validated Pylids NPZ, QC, and manifest bundle.
 
     ``analysisVideo`` is the prepared model input while ``sourceVideo`` retains
-    raw-data identity. Eye, feature, batch, rotation, and test-duration inputs
+    raw-data identity. Eye, feature, batch, rotation, and bounded-test inputs
     are recorded in the manifest. The returned dictionary includes the NPZ
     path and whether the existing bundle was reused.
     """
@@ -113,8 +116,11 @@ def extractOutput(
         raise ValueError("eyeId must be eye0 or eye1")
     if batchSize < 1:
         raise ValueError("batchSize must be at least one")
-    if testDurationSeconds is not None and testDurationSeconds <= 0:
-        raise ValueError("testDurationSeconds must be greater than zero")
+    if not isinstance(testStartFrame, int) or testStartFrame < 0:
+        raise ValueError("testStartFrame must be a nonnegative integer")
+    if (testDurationFrames is not None and
+            (not isinstance(testDurationFrames, int) or testDurationFrames < 1)):
+        raise ValueError("testDurationFrames must be a positive integer")
 
     analysisVideo = Path(analysisVideo).resolve()
     sourceVideo = (
@@ -130,7 +136,8 @@ def extractOutput(
 
     if extractorProvenance is None:
         extractorProvenance = getExtractorProvenance()
-    if sourceVideoSha256 is None and testDurationSeconds is None:
+    isTest = testStartFrame != 0 or testDurationFrames is not None
+    if sourceVideoSha256 is None and not isTest:
         sourceVideoSha256 = sha256File(sourceVideo)
     sourceStat = sourceVideo.stat()
     inputIdentity = {
@@ -148,7 +155,8 @@ def extractOutput(
         eyeId,
         batchSize,
         rotate180,
-        testDurationSeconds,
+        testStartFrame,
+        testDurationFrames,
         extractorProvenance,
     )
     manifest = matchingExport(

@@ -10,7 +10,8 @@ from pathlib import Path
 def _manifestFor(
     sourceVideo,
     rotate180,
-    testDurationSeconds,
+    testStartFrame,
+    testDurationFrames,
     sourceVideoSha256=None,
 ):
     """Return source identity and transform settings for a prepared video."""
@@ -22,7 +23,8 @@ def _manifestFor(
         "source_mtime_ns": sourceStat.st_mtime_ns,
         "source_sha256": sourceVideoSha256,
         "rotate_180": rotate180,
-        "test_duration_seconds": testDurationSeconds,
+        "test_start_frame": testStartFrame,
+        "test_duration_frames": testDurationFrames,
     }
 
 
@@ -41,22 +43,27 @@ def prepareAnalysisVideo(
     participantId,
     eyeId,
     rotate180=False,
-    testDurationSeconds=None,
+    testStartFrame=0,
+    testDurationFrames=None,
     overwrite=False,
     sourceVideoSha256=None,
 ):
     """Return a source video or a cached FFmpeg-prepared analysis video.
 
-    Eye0 rotation and optional leading-duration clipping are applied in
+    Eye0 rotation and optional bounded-test clipping are applied in
     ``workFolder``. Source identity and transform settings control safe reuse;
     the returned path always points to the video that Pylids should analyze.
     """
     sourceVideo = Path(sourceVideo).resolve()
     if not sourceVideo.is_file():
         raise FileNotFoundError(f"Source video not found: {sourceVideo}")
-    if testDurationSeconds is not None and testDurationSeconds <= 0:
-        raise ValueError("testDurationSeconds must be greater than zero")
-    if not rotate180 and testDurationSeconds is None:
+    if not isinstance(testStartFrame, int) or testStartFrame < 0:
+        raise ValueError("testStartFrame must be a nonnegative integer")
+    if (testDurationFrames is not None and
+            (not isinstance(testDurationFrames, int) or testDurationFrames < 1)):
+        raise ValueError("testDurationFrames must be a positive integer")
+    isTest = testStartFrame != 0 or testDurationFrames is not None
+    if not rotate180 and not isTest:
         return sourceVideo
 
     ffmpeg = shutil.which("ffmpeg")
@@ -73,7 +80,8 @@ def prepareAnalysisVideo(
     expectedManifest = _manifestFor(
         sourceVideo,
         rotate180,
-        testDurationSeconds,
+        testStartFrame,
+        testDurationFrames,
         sourceVideoSha256,
     )
 
@@ -95,10 +103,18 @@ def prepareAnalysisVideo(
         "-i",
         str(sourceVideo),
     ]
-    if testDurationSeconds is not None:
-        command.extend(["-t", format(testDurationSeconds, "g")])
+    filters = []
+    if isTest:
+        # Frame-based trim is exact for decoded frames; resetting timestamps
+        # keeps the prepared clip independent of the container's nominal FPS.
+        trim = f"trim=start_frame={testStartFrame}"
+        if testDurationFrames is not None:
+            trim += f":end_frame={testStartFrame + testDurationFrames}"
+        filters.extend([trim, "setpts=PTS-STARTPTS"])
     if rotate180:
-        command.extend(["-vf", "hflip,vflip"])
+        filters.extend(["hflip", "vflip"])
+    if filters:
+        command.extend(["-vf", ",".join(filters)])
     command.extend(
         [
             "-an",

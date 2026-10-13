@@ -27,11 +27,9 @@ def eyelidOutput(frameCount=2):
 def videoMetadata():
     """Return deterministic video metadata used by extraction tests."""
     return {
-        "fps": 120.0,
         "frame_count": 2,
         "frame_width": 192,
         "frame_height": 192,
-        "duration_s": 2 / 120,
     }
 
 
@@ -68,6 +66,8 @@ class PylidsExtractionTests(unittest.TestCase):
                     "eyelid",
                     sourceVideo=video,
                     rotate180=True,
+                    testStartFrame=120,
+                    testDurationFrames=300,
                     batchSize=4,
                 )
 
@@ -83,6 +83,7 @@ class PylidsExtractionTests(unittest.TestCase):
             self.assertEqual(qc["integrity_status"], "pass")
             self.assertEqual(qc["valid_fit_fraction"], 1.0)
             self.assertTrue(manifest["extraction_config"]["rotate_180"])
+            self.assertEqual(manifest["extraction_config"]["test_start_frame"], 120)
             self.assertFalse(result["reused"])
 
     def test_matching_complete_output_is_reused_without_loading_pylids(self):

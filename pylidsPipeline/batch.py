@@ -33,7 +33,8 @@ def extractDataFolders(
     features=featureOrder,
     workFolder=None,
     batchSize=8,
-    testDurationSeconds=None,
+    testStartFrame=0,
+    testDurationFrames=None,
     overwrite=False,
     progress=True,
     requireRelease=False,
@@ -48,8 +49,12 @@ def extractDataFolders(
     features = _normalizeFeatures(features)
     if batchSize < 1:
         raise ValueError("batchSize must be at least one")
-    if testDurationSeconds is not None and testDurationSeconds <= 0:
-        raise ValueError("testDurationSeconds must be greater than zero")
+    if not isinstance(testStartFrame, int) or testStartFrame < 0:
+        raise ValueError("testStartFrame must be a nonnegative integer")
+    if (testDurationFrames is not None and
+            (not isinstance(testDurationFrames, int) or testDurationFrames < 1)):
+        raise ValueError("testDurationFrames must be a positive integer")
+    isTest = testStartFrame != 0 or testDurationFrames is not None
 
     extractorProvenance = getExtractorProvenance()
     if requireRelease:
@@ -76,18 +81,22 @@ def extractDataFolders(
             )
             key = (eyeVideo.participantId, eyeVideo.eyeId)
             sourceHash = None
-            if testDurationSeconds is None:
+            if not isTest:
                 if key not in sourceHashes:
                     sourceHashes[key] = sha256File(eyeVideo.videoPath)
                 sourceHash = sourceHashes[key]
             if key not in preparedVideos:
                 if progress:
                     action = "Rotating" if eyeVideo.rotate180 else "Preparing"
-                    suffix = (
-                        f" (first {testDurationSeconds:g} seconds)"
-                        if testDurationSeconds is not None
-                        else ""
-                    )
+                    if testDurationFrames is None and testStartFrame:
+                        suffix = f" (frame {testStartFrame} to end)"
+                    elif testDurationFrames is not None:
+                        suffix = (
+                            f" ({testDurationFrames} frames from frame "
+                            f"{testStartFrame})"
+                        )
+                    else:
+                        suffix = ""
                     print(
                         f"{action} {eyeVideo.participantId}/{eyeVideo.eyeId}"
                         f"{suffix}: {eyeVideo.videoPath}",
@@ -100,7 +109,8 @@ def extractDataFolders(
                     participantId=eyeVideo.participantId,
                     eyeId=eyeVideo.eyeId,
                     rotate180=eyeVideo.rotate180,
-                    testDurationSeconds=testDurationSeconds,
+                    testStartFrame=testStartFrame,
+                    testDurationFrames=testDurationFrames,
                     overwrite=overwrite,
                     sourceVideoSha256=sourceHash,
                 )
@@ -117,7 +127,8 @@ def extractDataFolders(
                 eyeId=eyeVideo.eyeId,
                 feature=feature,
                 rotate180=eyeVideo.rotate180,
-                testDurationSeconds=testDurationSeconds,
+                testStartFrame=testStartFrame,
+                testDurationFrames=testDurationFrames,
                 batchSize=batchSize,
                 overwrite=overwrite,
                 sourceVideoSha256=sourceHash,

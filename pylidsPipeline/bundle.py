@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-import math
 import os
 import platform
 import shutil
@@ -81,7 +80,7 @@ def ffmpegVersion():
 
 
 def videoMetadata(path):
-    """Read a video and return normalized dimensions and timing metadata."""
+    """Read a video and return normalized frame and dimension metadata."""
     import cv2
 
     path = Path(path)
@@ -89,21 +88,17 @@ def videoMetadata(path):
     try:
         if not capture.isOpened():
             raise ValueError(f"Could not open video: {path}")
-        fps = float(capture.get(cv2.CAP_PROP_FPS))
         frameCount = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
         width = int(capture.get(cv2.CAP_PROP_FRAME_WIDTH))
         height = int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT))
     finally:
         capture.release()
 
-    fps = fps if math.isfinite(fps) and fps > 0 else None
     frameCount = frameCount if frameCount > 0 else None
     return {
-        "fps": fps,
         "frame_count": frameCount,
         "frame_width": width if width > 0 else None,
         "frame_height": height if height > 0 else None,
-        "duration_s": frameCount / fps if frameCount and fps else None,
     }
 
 

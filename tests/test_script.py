@@ -28,8 +28,10 @@ class ScriptTests(unittest.TestCase):
                         str(root / "exports"),
                         "--features",
                         "pupil",
-                        "--test-duration-seconds",
-                        "2.5",
+                        "--test-duration-frames",
+                        "300",
+                        "--test-start-frame",
+                        "120",
                         "--overwrite",
                         "--require-release",
                         "--no-progress",
@@ -39,7 +41,8 @@ class ScriptTests(unittest.TestCase):
             options = extract.call_args.kwargs
             self.assertEqual(options["dataFolders"], [first, second])
             self.assertEqual(options["features"], ["pupil"])
-            self.assertEqual(options["testDurationSeconds"], 2.5)
+            self.assertEqual(options["testDurationFrames"], 300)
+            self.assertEqual(options["testStartFrame"], 120)
             self.assertTrue(options["overwrite"])
             self.assertTrue(options["requireRelease"])
             self.assertFalse(options["progress"])

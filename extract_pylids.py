@@ -58,9 +58,15 @@ def buildParser():
     )
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument(
-        "--test-duration-seconds",
-        type=float,
-        help="Only analyze this many seconds from the start of each eye video.",
+        "--test-duration-frames",
+        type=int,
+        help="Frames to analyze from the test start; default: all remaining frames.",
+    )
+    parser.add_argument(
+        "--test-start-frame",
+        type=int,
+        default=0,
+        help="Zero-based source frame where a short test starts (default: 0).",
     )
     parser.add_argument("--overwrite", action="store_true")
     parser.add_argument(
@@ -85,7 +91,8 @@ def main(arguments=None):
         features=args.features,
         workFolder=args.work_folder,
         batchSize=args.batch_size,
-        testDurationSeconds=args.test_duration_seconds,
+        testDurationFrames=args.test_duration_frames,
+        testStartFrame=args.test_start_frame,
         overwrite=args.overwrite,
         progress=not args.no_progress,
         requireRelease=args.require_release,
