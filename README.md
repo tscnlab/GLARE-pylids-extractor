@@ -77,6 +77,10 @@ model changes. The installer downloads and loads both checkpoints on CPU
 during building; no GPU or input video is needed. Add `--nv` to Apptainer for
 CUDA jobs.
 
+The installer uses Figshare's direct download endpoint, preserving Pylids'
+model IDs and private-link parameters. The website links in the pinned Pylids
+index can return HTML instead of ZIP files and cause `zipfile.BadZipFile`.
+
 ## Input selection
 
 Each participant must contain exactly one `eye0.mp4` and one `eye1.mp4`. The

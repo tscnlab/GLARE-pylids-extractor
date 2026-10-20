@@ -8,6 +8,21 @@ from pathlib import Path
 MODEL_NAMES = ("pytorch-eyelid-v1", "pytorch-pupil-v1")
 
 
+def _configure_download_urls(index_path: Path) -> None:
+    """Use Figshare's file endpoint in the cached index, preserving access keys.
+
+    The pinned Pylids index uses the website endpoint, which can return an
+    empty HTTP 202 HTML response instead of a ZIP to non-browser clients.
+    """
+    contents = index_path.read_text(encoding="utf-8")
+    updated = contents.replace(
+        "https://figshare.com/ndownloader/files/",
+        "https://ndownloader.figshare.com/files/",
+    )
+    if updated != contents:
+        index_path.write_text(updated, encoding="utf-8")
+
+
 def install_models() -> tuple[Path, ...]:
     """Install both configured Pylids models and return their cache directories.
 
@@ -22,6 +37,8 @@ def install_models() -> tuple[Path, ...]:
     from deeplabcut.pose_estimation_pytorch.data import DLCLoader
 
     cache_path = Path(appdirs.user_config_dir()) / "pylids"
+    # Pylids creates this index on import; adjust it before its downloader runs.
+    _configure_download_urls(cache_path / "weights_index.txt")
     installed_paths = []
     for model_name in MODEL_NAMES:
         print(f"Installing {model_name} on CPU", flush=True)

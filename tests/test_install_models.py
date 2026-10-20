@@ -25,6 +25,11 @@ class InstallModelsTests(unittest.TestCase):
                 (model_path / "test").mkdir()
                 (model_path / "config.yaml").touch()
                 (model_path / "test" / "pose_cfg.yaml").touch()
+            (cache / "pylids" / "weights_index.txt").write_text(
+                "pytorch-eyelid-v1,https://figshare.com/ndownloader/files/123?private_link=eyelid-key\n"
+                "pytorch-pupil-v1,https://figshare.com/ndownloader/files/456?private_link=pupil-key\n",
+                encoding="utf-8",
+            )
 
             def load_config(config_path, **kwargs):
                 """Return a minimal loader rooted at the requested model cache."""
@@ -56,6 +61,31 @@ class InstallModelsTests(unittest.TestCase):
             }
             with patch.dict("sys.modules", modules), patch("builtins.print"):
                 yield cache, download, loader, dlc_utils
+
+    def test_uses_direct_download_urls_and_preserves_private_links(self):
+        """The workaround keeps model IDs and access keys and leaves other URLs alone."""
+        with self.model_dependencies() as (cache, download, _, _):
+            index_path = cache / "pylids" / "weights_index.txt"
+            original = index_path.read_text(encoding="utf-8")
+            other_model = "other,https://example.org/model.zip?token=keep\n"
+            index_path.write_text(original + other_model, encoding="utf-8")
+
+            def check_index(model):
+                """Assert the corrected index is in place before any download."""
+                contents = index_path.read_text(encoding="utf-8")
+                self.assertIn(
+                    "https://ndownloader.figshare.com/files/123?private_link=eyelid-key",
+                    contents,
+                )
+                self.assertIn(
+                    "https://ndownloader.figshare.com/files/456?private_link=pupil-key",
+                    contents,
+                )
+                self.assertIn(other_model, contents)
+                self.assertNotIn("https://figshare.com/ndownloader/", contents)
+
+            download.side_effect = check_index
+            install_models.install_models()
 
     def test_loads_runtime_models_and_checkpoints_on_cpu(self):
         """Both configured feature checkpoints are validated without a GPU."""
