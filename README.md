@@ -44,73 +44,38 @@ uv sync --locked
 This environment is intentionally large because Pylids uses DeepLabCut and
 PyTorch. Model weights are downloaded and cached on the first extraction.
 
-### Download models when building a cluster image
+### Cluster image
 
-After installing the locked environment, run:
-
-```bash
-uv run --locked python install_models.py
-```
-
-This downloads `pytorch-eyelid-v1` and `pytorch-pupil-v1` through Pylids and
-loads their selected DeepLabCut checkpoints on CPU. It needs neither a GPU
-nor an input video. Missing configurations, missing checkpoints, and model
-loading failures stop the build with a nonzero exit status. Complete caches
-are reused; an incomplete existing model directory fails validation instead
-of being silently accepted. No additional dependencies are needed.
-
-On Linux, Pylids uses `$XDG_CONFIG_HOME/pylids`, defaulting to
-`~/.config/pylids`. Choose an image location explicitly to avoid downloading
-into the build user's home. The included `Apptainer.def` uses
-`XDG_CONFIG_HOME=/opt/pylids-config` during building and at runtime. It bundles
-the source, locked environment, FFmpeg, and models using a digest-pinned uv
-0.12.20/Python 3.10 Debian Trixie slim base. Build from the repository root on
-a Linux machine matching the cluster's CPU architecture, with internet access
-and Apptainer fakeroot support:
+`Apptainer.def` installs the locked Python 3.10 dependencies, FFmpeg, and both
+Pylids models. It copies only `pyproject.toml`, `uv.lock`, and the standalone
+`install_models.py`. Build on Linux from the repository root:
 
 ```bash
 apptainer build --fakeroot pylids.sif Apptainer.def
-apptainer test --cleanenv pylids.sif
 ```
 
-The build loads both selected checkpoints on CPU and checks OpenCV, PyTorch,
-FFmpeg, and the command-line entry point. It does not need a GPU. Only required
-source files are copied; the host `.venv` and Git history are excluded.
-Build-time uv downloads are not retained as a second package cache.
-
-Keep this cache at the same **container path** when extracting: Pylids writes
-absolute project paths into the downloaded DeepLabCut configuration files.
-Pylids also copies `weights_index.txt` into the cache on every import, so a
-read-only SIF needs a writable copy of the bundled cache mounted there. For
-example, make a separate copy for each job on writable scratch storage:
+Run the current checkout using the image's Python environment. Pylids writes
+its index on import, so copy the bundled model cache to writable job storage
+and mount it at the original container path:
 
 ```bash
 job_cache=$(mktemp -d "${TMPDIR:-/tmp}/pylids-config.XXXXXX")
 apptainer exec --cleanenv --bind "$job_cache:/model-cache" pylids.sif \
     cp -R /opt/pylids-config/. /model-cache/
-apptainer run --cleanenv --bind "$job_cache:/opt/pylids-config" \
-    --bind /path/to/raw:/data:ro --bind /path/to/exports:/exports \
-    pylids.sif --data-folder /data/300 --output-folder /exports \
-    --test-duration-frames 60
+apptainer exec --cleanenv --bind "$PWD:/src:ro" \
+    --bind "$job_cache:/opt/pylids-config" pylids.sif \
+    /app/.venv/bin/python /src/extract_pylids.py \
+    --data-folder /data/300 --output-folder /exports
 ```
 
-Create the host output directory first and adjust the input/output mounts for
-the cluster. The copy uses models already in the image and needs no download.
-Use separate cache copies for concurrent jobs and remove them after completion.
-Before submitting full jobs, run a short extraction with network access disabled
-to verify the complete runtime setup. Add Apptainer's `--nv` option for CUDA
-jobs; device selection remains controlled by the Pylids/DeepLabCut stack.
+Bind your input/output directories as needed. Use a separate writable cache for
+each job and remove it afterward. Keep `/opt/pylids-config` as the container
+path because the DeepLabCut configurations contain absolute project paths.
 
-Keep the built SIF with your exports: base-image digests and `uv.lock` pin the
-base and Python packages, while OS updates and downloaded model weights may
-change between builds.
-
-Bundled source uses archive provenance because the image excludes `.git`.
-For exact Git provenance and `--require-release`, mount a clean, appropriately
-tagged checkout at `/src:ro` and execute
-`/app/.venv/bin/python /src/extract_pylids.py` with `apptainer exec`, retaining
-the writable model-cache mount. Keep `/app` intact so the bundled environment
-and models remain available.
+Code changes only require updating the checkout. Rebuild for dependency or
+model changes. The installer downloads and loads both checkpoints on CPU
+during building; no GPU or input video is needed. Add `--nv` to Apptainer for
+CUDA jobs.
 
 ## Input selection
 

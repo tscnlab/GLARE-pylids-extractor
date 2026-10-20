@@ -1,40 +1,23 @@
 Bootstrap: docker
-From: ghcr.io/astral-sh/uv:0.12.20-python3.10-trixie-slim@sha256:ecdb90c7cb47bc86a365d8e36251b458dfd5f8c47b0fe2c0fdc04d0e64389c14
+From: ghcr.io/astral-sh/uv:0.12.20-python3.10-trixie-slim
 
 %files
     uv.lock /app/uv.lock
     pyproject.toml /app/pyproject.toml
-    .python-version /app/.python-version
-    README.md /app/README.md
-    extract_pylids.py /app/extract_pylids.py
-    pylidsPipeline /app/pylidsPipeline
     install_models.py /app/install_models.py
 
 %environment
     export PYTHONUNBUFFERED=1
-    export PATH="/app/.venv/bin:$PATH"
     # Bind a writable copy here at runtime; DLC configs contain this path.
     export XDG_CONFIG_HOME=/opt/pylids-config
 
 %post
     set -eu
-    # git installs the pinned Pylids revision and supports runtime provenance.
-    # OpenCV and PyTorch also need their shared system libraries.
     apt-get update
     apt-get install -y --no-install-recommends \
         ca-certificates ffmpeg git libgl1 libglib2.0-0t64 libgomp1
     rm -rf /var/lib/apt/lists/*
     cd /app
-    # Force Python 3.10 from the base image instead of downloading into /root.
-    uv sync --locked --no-dev --no-cache --compile-bytecode --python /usr/local/bin/python
-    # %environment is not sourced during %post.
+    # Install dependencies only; extraction code runs from the host checkout.
+    uv sync --locked --no-install-project --no-cache
     XDG_CONFIG_HOME=/opt/pylids-config .venv/bin/python install_models.py
-
-%test
-    set -eu
-    ffmpeg -version
-    /app/.venv/bin/python -c 'import cv2, torch'
-    /app/.venv/bin/python /app/extract_pylids.py --help
-
-%runscript
-    exec /app/.venv/bin/python /app/extract_pylids.py "$@"

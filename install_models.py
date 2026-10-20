@@ -3,6 +3,11 @@
 from pathlib import Path
 
 
+# Keep aligned with modelNames in pylidsPipeline/extraction.py. This installer
+# stays independent of the extraction code so the image only needs this file.
+MODEL_NAMES = ("pytorch-eyelid-v1", "pytorch-pupil-v1")
+
+
 def install_models() -> tuple[Path, ...]:
     """Install both configured Pylids models and return their cache directories.
 
@@ -16,11 +21,9 @@ def install_models() -> tuple[Path, ...]:
     from deeplabcut.pose_estimation_pytorch.apis import utils as dlc_utils
     from deeplabcut.pose_estimation_pytorch.data import DLCLoader
 
-    from pylidsPipeline.extraction import modelNames
-
     cache_path = Path(appdirs.user_config_dir()) / "pylids"
     installed_paths = []
-    for model_name in modelNames.values():
+    for model_name in MODEL_NAMES:
         print(f"Installing {model_name} on CPU", flush=True)
         pylids_utils.get_model_weights(model=model_name)
         model_path = cache_path / model_name
