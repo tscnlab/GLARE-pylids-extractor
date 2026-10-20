@@ -1,6 +1,7 @@
 """Download and load the extractor's Pylids models during an image build."""
 
 from pathlib import Path
+from unittest.mock import patch
 
 
 # Keep aligned with modelNames in pylidsPipeline/extraction.py. This installer
@@ -42,7 +43,15 @@ def install_models() -> tuple[Path, ...]:
     installed_paths = []
     for model_name in MODEL_NAMES:
         print(f"Installing {model_name} on CPU", flush=True)
-        pylids_utils.get_model_weights(model=model_name)
+        # These pretrained PyTorch archives lack DLC's shuffle metadata.
+        # Pylids calls the generic resolver without an engine; use the PyTorch
+        # resolver just during setup, then restore the original DLC function.
+        with patch.object(
+            pylids_utils.deeplabcut,
+            "return_train_network_path",
+            dlc_utils.return_train_network_path,
+        ):
+            pylids_utils.get_model_weights(model=model_name)
         model_path = cache_path / model_name
         config_path = model_path / "config.yaml"
         if not config_path.is_file():

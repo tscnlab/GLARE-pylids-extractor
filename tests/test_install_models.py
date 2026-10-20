@@ -42,7 +42,13 @@ class InstallModelsTests(unittest.TestCase):
 
             download = Mock()
             loader = Mock(side_effect=load_config)
+            legacy_path_resolver = Mock(
+                side_effect=ValueError(
+                    "Could not find a shuffle with trainingset fraction 0.99 and index 1"
+                ),
+            )
             dlc_utils = SimpleNamespace(
+                return_train_network_path=Mock(),
                 parse_snapshot_index_for_analysis=Mock(return_value=(-1, None)),
                 get_model_snapshots=Mock(
                     side_effect=lambda index, folder, task: [
@@ -54,7 +60,12 @@ class InstallModelsTests(unittest.TestCase):
             modules = {
                 "appdirs": SimpleNamespace(user_config_dir=lambda: str(cache)),
                 "pylids": SimpleNamespace(
-                    utils=SimpleNamespace(get_model_weights=download),
+                    utils=SimpleNamespace(
+                        get_model_weights=download,
+                        deeplabcut=SimpleNamespace(
+                            return_train_network_path=legacy_path_resolver,
+                        ),
+                    ),
                 ),
                 "deeplabcut.pose_estimation_pytorch.apis": SimpleNamespace(utils=dlc_utils),
                 "deeplabcut.pose_estimation_pytorch.data": SimpleNamespace(DLCLoader=loader),
@@ -105,6 +116,33 @@ class InstallModelsTests(unittest.TestCase):
             self.assertEqual(call.kwargs["device"], "cpu")
             self.assertEqual(call.kwargs["batch_size"], 1)
             self.assertEqual(call.kwargs["snapshot_path"].name, "snapshot-best-110.pt")
+
+    def test_pretrained_setup_uses_pytorch_paths_without_shuffle_metadata(self):
+        """Model setup bypasses engine inference and restores DLC's generic resolver."""
+        with self.model_dependencies() as (_, download, _, utils):
+            from pylids import utils as pylids_utils
+
+            generic_resolver = pylids_utils.deeplabcut.return_train_network_path
+
+            def setup_model(model):
+                """Reproduce Pylids' path lookup after extracting an archive."""
+                pylids_utils.deeplabcut.return_train_network_path(
+                    f"{model}/config.yaml", shuffle=1,
+                )
+
+            download.side_effect = setup_model
+            install_models.install_models()
+
+            generic_resolver.assert_not_called()
+            self.assertIs(
+                pylids_utils.deeplabcut.return_train_network_path, generic_resolver,
+            )
+            self.assertEqual(
+                [call.args[0] for call in utils.return_train_network_path.call_args_list],
+                [f"{name}/config.yaml" for name in modelNames.values()],
+            )
+            for call in utils.return_train_network_path.call_args_list:
+                self.assertEqual(call.kwargs, {"shuffle": 1})
 
     def test_incomplete_existing_cache_fails(self):
         """An existing directory alone is insufficient to accept a model cache."""
