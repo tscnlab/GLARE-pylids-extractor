@@ -9,3 +9,5 @@ __pycache__/
 .coverage
 .pylids-work/
 *.sif
+exports/
+slurm-*.out

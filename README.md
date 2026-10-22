@@ -279,6 +279,11 @@ commit hash and lockfile hash. Keep `manifest.json` with every exported dataset.
 
 ## Work cache and performance
 
+For the cluster investigation, prioritized optimization targets, and short
+CPU/GPU and batch-size trials, see [the benchmark guide](docs/benchmarks.md).
+The benchmark workflow records actual DLC device/batch settings, stage timings,
+memory, and output differences. Production settings await cluster measurements.
+
 Rotated and shortened analysis videos are cached in
 `<output-folder>/.pylids-work`. The cache records the source hash and transform
 settings. Put it on fast local storage when the export destination is a network
