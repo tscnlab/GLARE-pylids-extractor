@@ -126,6 +126,7 @@ def runTrial(args):
         "container_sha256": os.environ.get("GLARE_CONTAINER_SHA256"),
         "extractor_release": getExtractorProvenance(),
         "device": args.device, "batch_size": args.batch_size,
+        "cuda_visible_devices": os.environ.get("CUDA_VISIBLE_DEVICES"),
         "threads": args.threads, "torch_interop_threads": 1,
         "opencv_threads": 1, "seed": args.seed,
         "start_frame": args.start_frame, "frames": args.frames,
@@ -136,6 +137,9 @@ def runTrial(args):
     }
     writeJsonAtomic(summary, folder / "summary.json")
     try:
+        if (args.expected_source is not None and
+                summary["extractor_release"]["source_fingerprint"] != args.expected_source):
+            raise RuntimeError("Extractor source differs from the controller plan")
         import cv2
         import numpy as np
         import torch
@@ -166,6 +170,7 @@ def runTrial(args):
             torch.cuda.synchronize()
             summary["cuda_kernel_result"] = value.item()
             summary["gpu"] = str(torch.cuda.get_device_properties(0))
+            summary["gpu_uuid"] = str(torch.cuda.get_device_properties(0).uuid)
             del value
             torch.cuda.reset_peak_memory_stats(0)
 
@@ -265,6 +270,9 @@ def runTrial(args):
             )
             synchronize()
             summary["extraction_seconds"] = time.perf_counter() - started
+        if (args.expected_source is not None and
+                getExtractorProvenance()["source_fingerprint"] != args.expected_source):
+            raise RuntimeError("Extractor source changed during the trial")
         after = resource.getrusage(resource.RUSAGE_SELF)
         summary["process_cpu_seconds"] = (
             after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime
@@ -300,11 +308,12 @@ def runTrial(args):
 
 
 def numericArrays(archive):
-    """Return all numeric fields, expanding the known pupil ellipse dictionaries."""
+    """Return numeric fields from an NPZ or mapping, expanding pupil ellipse dictionaries."""
     import numpy as np
 
     arrays = {}
-    for name in archive.files:
+    names = archive.files if hasattr(archive, "files") else archive
+    for name in names:
         value = archive[name]
         if name == "ellipse":
             for field in ("center", "axes", "angle"):
@@ -316,10 +325,23 @@ def numericArrays(archive):
     return arrays
 
 
+def fitValidity(data, feature, frameCount):
+    """Return the exact per-frame fit-validity mask used by the extractor's QC."""
+    from pylidsPipeline.bundle import _allFiniteByFrame, _ellipseValid, _positiveByFrame
+
+    if feature == "eyelid":
+        return (_allFiniteByFrame(data["eyelid_x"], frameCount) &
+                _allFiniteByFrame(data["eyelid_up_y"], frameCount) &
+                _allFiniteByFrame(data["eyelid_lo_y"], frameCount))
+    return (_ellipseValid(data, frameCount) &
+            _positiveByFrame(data["diameter"], frameCount) &
+            _allFiniteByFrame(data["norm_pos"], frameCount))
+
+
 def compareTrials(args):
     """Verify matching inputs and report numeric and missing-value changes, without tolerances."""
     import numpy as np
-    from pylidsPipeline.bundle import writeJsonAtomic
+    from pylidsPipeline.bundle import buildQc, writeJsonAtomic
 
     left, leftBundles = auditTrial(args.reference)
     right, rightBundles = auditTrial(args.candidate)
@@ -333,6 +355,10 @@ def compareTrials(args):
     comparisons = {}
     for relative, (manifest, qc) in leftBundles.items():
         otherManifest, otherQc = rightBundles[relative]
+        configs = [{key: value for key, value in item["extraction_config"].items()
+                    if key != "batch_size"} for item in (manifest, otherManifest)]
+        if configs[0] != configs[1]:
+            raise ValueError(f"Different extraction settings: {relative}")
         for key in ("input_video_identity", "analysis_video", "model_id", "pylids_source",
                     "deeplabcut_version", "torch_version", "numpy_version", "opencv_version"):
             if manifest[key] != otherManifest[key]:
@@ -343,8 +369,15 @@ def compareTrials(args):
                       allow_pickle=True) as first,
               np.load(args.candidate / "exports" / relative / "dlc_annotation.npz",
                       allow_pickle=True) as second):
-            arrays = numericArrays(first)
-            otherArrays = numericArrays(second)
+            raw = {key: first[key] for key in first.files}
+            otherRaw = {key: second[key] for key in second.files}
+        feature = relative.split("/")[-1]
+        if buildQc(raw, feature) != qc or buildQc(otherRaw, feature) != otherQc:
+            raise ValueError(f"QC does not match exported arrays: {relative}")
+        valid = fitValidity(raw, feature, left["frames"])
+        otherValid = fitValidity(otherRaw, feature, right["frames"])
+        arrays = numericArrays(raw)
+        otherArrays = numericArrays(otherRaw)
         if arrays.keys() != otherArrays.keys():
             raise ValueError(f"Different NPZ fields: {relative}")
         changes = {}
@@ -367,6 +400,7 @@ def compareTrials(args):
             }
         comparisons[relative] = {
             "arrays": changes,
+            "valid_fit_frame_changes": int((valid != otherValid).sum()),
             "valid_fits": [qc["valid_fit_frame_count"], otherQc["valid_fit_frame_count"]],
             "quality_status": [qc["quality_status"], otherQc["quality_status"]],
         }
@@ -397,6 +431,7 @@ def main(arguments=None):
     run.add_argument("--start-frame", type=int, default=0)
     run.add_argument("--frames", type=int, default=60)
     run.add_argument("--seed", type=int, default=20261022)
+    run.add_argument("--expected-source", help="Refuse source changes after a controller plan")
     compare = modes.add_parser("compare")
     compare.add_argument("--reference", type=Path, required=True)
     compare.add_argument("--candidate", type=Path, required=True)

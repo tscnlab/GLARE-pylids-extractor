@@ -300,6 +300,9 @@ For the cluster investigation, prioritized optimization targets, and short
 CPU/GPU and batch-size trials, see [the benchmark guide](docs/benchmarks.md).
 The benchmark workflow records actual DLC device/batch settings, stage timings,
 memory, and output differences. Production settings await cluster measurements.
+Batch 8 has been retained after repeated cluster tests. The next scaling
+benchmark is `sbatch benchmarks/run_parallel.sh`: the same four participants
+on one versus four GPUs, with isolated containers and a paired output audit.
 
 Rotated and shortened analysis videos are cached in
 `<output-folder>/.pylids-work`. The cache records the source hash and transform

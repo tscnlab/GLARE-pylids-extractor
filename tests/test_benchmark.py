@@ -16,7 +16,7 @@ from benchmarks import benchmark_pylids as benchmark
 # Load these modules before patch.dict snapshots sys.modules, so repeated fake
 # trials retain the same module objects that their scoped patches target.
 from pylidsPipeline import batch, extraction
-from pylidsPipeline.bundle import sha256File
+from pylidsPipeline.bundle import buildQc, sha256File, writeJsonAtomic
 
 
 class BenchmarkTests(unittest.TestCase):
@@ -168,8 +168,10 @@ class BenchmarkTests(unittest.TestCase):
         data["ellipse"][0]["center"][0] = 2.
         data["dlc_kpts_x"][0, 0] = np.nan
         np.savez(bundle / "dlc_annotation.npz", **data)
+        writeJsonAtomic(buildQc(data, "pupil"), bundle / "qc.json")
         manifest = json.loads((bundle / "manifest.json").read_text())
         manifest["npz_sha256"] = sha256File(bundle / "dlc_annotation.npz")
+        manifest["qc_sha256"] = sha256File(bundle / "qc.json")
         (bundle / "manifest.json").write_text(json.dumps(manifest))
         report = self.root / "comparison.json"
         with redirect_stdout(io.StringIO()):

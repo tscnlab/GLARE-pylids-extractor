@@ -1,13 +1,255 @@
 # Pylids cluster optimization: investigation and first benchmarks
 
-Status: first cluster smoke tests reviewed, 2026-10-23. CPU extraction passed;
-GPU execution is blocked by the image/driver combination described below.
-**No cluster speedup or production configuration has been established.**
-Keep the existing extractor defaults
-until these short measurements identify a useful change. The timestamp and
+Status: rebuilt-image smoke tests, batch screen, and repeat confirmation passed.
+The rebuilt CUDA 12.6 image resolves the original driver incompatibility.
+GPU extraction was 2.34 times faster in the 60-frame smoke test. Batch 8 was
+fastest in the 600-frame screen and repeated 2,000-frame tests. Retain batch 8
+and move to participant concurrency testing. The timestamp and
 Py-Feat repositories provide the pattern: compatibility check, small screen,
 repeat the winner, then test independent participant workers. Their winning
 settings are not evidence for Pylids.
+
+## Batch confirmation: job 1146612
+
+All four 2,000-frame trials passed on gpu-1 with the same image/source as
+job 1146611, eight native threads, and seed `20261022`. All 16 bundles passed
+hash, archive, and coverage checks; recomputed QC matched saved QC exactly.
+
+| Trial | Batch | Extraction time |
+| ---: | ---: | ---: |
+| 1 | 32 | 88.9194 s |
+| 2 | 8 | 83.1560 s |
+| 3 | 32 | 88.9193 s |
+| 4 | 8 | 82.7174 s |
+
+Median extraction time was 82.9367 s for batch 8 and 88.9193 s for batch 32:
+**6.73% less elapsed time** at batch 8. Batch 8's repeats differed by 0.53%
+of their median. Allocated/reserved GPU peaks remained 227.1/354 MiB at
+batch 8 versus 1,320.7/2,870 MiB at batch 32. This confirms the practical
+choice to retain batch 8; stop batch tuning at this point.
+
+Fit-validity masks were identical across all four runs. Valid-fit counts
+were 2,000 for eye0 eyelid, 1,997 for eye1 eyelid, 1,794 for eye0 pupil, and
+1,724 for eye1 pupil. Batch 32 repeats were exactly equal numerically.
+Batch 8 repeats were not exactly equal, but maximum fitted eyelid-coordinate
+and pupil-diameter differences were 0.001667 pixels and 0.00000842 pixels.
+Do not promise bit-for-bit repeatability for the current GPU configuration.
+
+Between batch 32 and batch 8, most coordinate differences were small, but
+eyelid polynomial fitting amplified differences in a few frames. Eye1's upper
+curve differed by up to 5.6433 pixels, with three frames exceeding 1 pixel;
+eye0's lower curve differed by up to 2.8065 pixels in one frame. Eye1's upper
+curve had a 99th-percentile absolute coordinate difference of 0.00222 pixels.
+Pupil diameter differed by up to 0.02560 pixels. These are not grounds to
+claim that batch sizes are numerically interchangeable or that either is
+more accurate. They reinforce keeping one batch size fixed across exports.
+
+Reproduce the repeat and cross-batch comparisons:
+
+```bash
+uv run --locked python benchmarks/benchmark_pylids.py compare \
+  --reference exports/confirm-1146612-r1-b32/trial \
+  --candidate exports/confirm-1146612-r3-b32/trial \
+  --output exports/comparison-1146612-repeat-b32.json
+uv run --locked python benchmarks/benchmark_pylids.py compare \
+  --reference exports/confirm-1146612-r2-b8/trial \
+  --candidate exports/confirm-1146612-r4-b8/trial \
+  --output exports/comparison-1146612-repeat-b8.json
+uv run --locked python benchmarks/benchmark_pylids.py compare \
+  --reference exports/confirm-1146612-r1-b32/trial \
+  --candidate exports/confirm-1146612-r2-b8/trial \
+  --output exports/comparison-1146612-b32-b8.json
+```
+
+## Next job: one versus four participant workers
+
+`benchmarks/run_parallel.sh` processes the same four participants in two
+phases: sequentially on one GPU, then concurrently on four distinct GPUs.
+Defaults are participants 300–303, first 2,000 frames per eye, both models,
+batch 8, eight native threads per worker, seed `20261022`, one exclusive Nyx
+GPU node, 32 CPUs, and one hour. These are benchmark controls; a four-worker
+production setting has not yet been validated.
+
+After updating the cluster checkout, launch from its repository root:
+
+```bash
+export DATA_ROOT=/path/to/participant-root
+export CONTAINER_IMAGE="$PWD/GLARE-pylids-extractor-cu126.sif"
+sbatch benchmarks/run_parallel.sh
+```
+
+No image rebuild is needed. All four participants must have both eye videos
+and enough frames. Override IDs with `PARTICIPANTS="300 305 312 314"`. By
+default the launcher uses the scheduler's four visible devices, or GPUs
+0–3 when none are specified; `GPU_IDS="0 1 2 3"` can select them explicitly.
+`PHASE_ORDER=parallel-first` reverses the two phases for a later order check.
+`FRAMES`, `START_FRAME`, `THREADS`, `BATCH_SIZE`, `SEED`, and `OUTPUT_FOLDER`
+are also explicit launcher controls. Keep batch 8 for this scaling test.
+
+The preflight exercises a real kernel on all four visible devices, records
+distinct physical GPU UUIDs, checks every input pair, and captures image and
+source identity. Every worker uses a fresh interpreter and container with
+its own writable model cache at `/opt/pylids-config`, its own TMPDIR and
+clip cache, and a separate export directory. The launcher uses exact,
+exclusive eight-CPU Slurm steps so four workers can run at the same time.
+Native pool limits are not a CPU-affinity guarantee; FFmpeg retains its
+default thread selection. Source fingerprint checks reject checkout changes
+before/during each trial. Keep the checkout, SIF, and raw data fixed.
+
+The SIF is hashed once and all eight model-cache copies are prepared before
+timing either phase. Phase wall time includes worker/container startup,
+Python imports, fresh clip preparation, extraction, and each worker's final
+audit/report. It excludes the common preflight, initial model-cache copies,
+and cross-phase comparison. All participants are therefore timed for the
+same work in both phases. Wall intervals use the same node's epoch clock.
+
+Results are under `exports/scaling-<job-id>/`:
+
+- `plan.json`: inputs, settings, source/image identity, phase order, GPU UUIDs;
+- `sequential/` and `parallel/`: participant logs, trial summaries, standard
+  four-bundle exports per participant, GPU samples, and phase timing files;
+- `comparisons/<participant>.json`: complete paired numeric comparisons;
+- `summary.json`: phase throughput, speedup, efficiency relative to four GPUs,
+  per-worker memory/timings, and numeric/nonfinite/fit-validity changes.
+
+The report checks actual UUID assignment, each runner's effective device and
+batch, source identity against the plan, image/source settings, hashes, and
+coverage for all 32 bundles. It recomputes QC and compares every numeric field
+and the exact per-frame fit-validity masks. Numeric differences are reported,
+not automatically accepted as accurate. One-second GPU sampling can miss
+memory peaks, and per-worker RSS excludes FFmpeg child memory.
+
+After copying the results locally, reporting can be rerun without GPUs:
+
+```bash
+uv run --locked python benchmarks/benchmark_parallel.py report \
+  --output-folder exports/scaling-JOB
+```
+
+If scaling and outputs are satisfactory, the remaining validation is a longer
+segment/full participant to check whole-video memory growth, full source
+hashing, eye0 rotation, and storage overhead. Then implement and document
+production worker scheduling/resume with the measured settings.
+
+## GPU batch screen: job 1146611
+
+All three trials completed sequentially on gpu-1 in order 8, 16, 32, using
+the same GPU, rebuilt image, source commit, and lockfile as jobs
+1146365/1146366. Each used participant 300, first 600 frames per eye, both
+models, eight native threads, and seed `20261022`. All four runners per trial
+verified their requested batch size and model parameters on `cuda:0`.
+
+| Batch | Extraction | Video decode/preprocessing/inference | Slower than batch 8 | PyTorch peak allocated | PyTorch peak reserved |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 8 | 27.532 s | 19.501 s | Baseline | 227.1 MiB | 354 MiB |
+| 16 | 30.195 s | 22.060 s | 9.67% | 983.7 MiB | 1,912 MiB |
+| 32 | 29.586 s | 21.352 s | 7.46% | 1,320.7 MiB | 2,870 MiB |
+
+Timed `srun` wall times were 45.037, 47.879, and 47.343 seconds respectively.
+Geometry/assembly/NPZ took 3.49–3.58 seconds and model loading 1.38–1.41
+seconds. The differences occur mainly in the video stage. One-second samples
+peaked at 495, 2,053, and 3,011 MiB total memory on GPU 0. Whole-trial GPU
+utilization averages were around 22%, including startup and CPU stages;
+these are not steady-state neural-network utilization measurements.
+
+**Keep batch 8.** Larger batches provided no observed speed benefit and
+required much larger GPU allocations. This is one trial per size in a fixed
+order, so it is evidence for retaining the default, not proof of a global
+optimum or a statistically established 7–10% penalty.
+
+All 12 bundle hashes, archive structures, and 600-frame counts passed the
+paired audit, and saved QC exactly matched QC recomputed from the arrays.
+Both eyelid bundles have 600 valid fits. Pupil valid-fit counts are 539/600
+for eye0 and 525/600 for eye1. The actual validity masks and nonfinite
+patterns are identical across sizes, so the 61 and 75 failed pupil fits
+are shared model/segment outcomes rather than batch-size regressions.
+
+Relative to batch 8, both larger batches have maximum fitted eyelid-coordinate
+differences of 0.174826 pixels (eye1 upper curve) and maximum pupil-diameter
+differences of 0.0031485 pixels. Raw keypoint-coordinate differences peak
+at 0.0001068 pixels; the fitting stage can amplify small keypoint differences.
+These results do not establish measurement accuracy or require accepting a
+batch-size change, since retaining batch 8 is also fastest in this screen.
+
+The reproducible comparisons are:
+
+```bash
+for batch in 16 32; do
+  uv run --locked python benchmarks/benchmark_pylids.py compare \
+    --reference exports/batches-1146611-b8/trial \
+    --candidate "exports/batches-1146611-b${batch}/trial" \
+    --output "exports/comparison-1146611-b8-b${batch}.json"
+done
+```
+
+This screen was followed by the 2,000-frame confirmation in job 1146612
+above, reversing the initial order and repeating both finalists. That job
+confirmed retaining batch 8. The next measurement is now the one-versus-four
+participant-worker benchmark. A full participant/longer run is still needed
+to validate whole-video RAM growth, hashing/rotation costs, and safe production settings.
+Evidence is under `exports/batches-1146611-b{8,16,32}/` and
+`exports/slurm-1146611.out`; these raw copied artifacts are ignored by Git.
+
+## Rebuilt-image smoke results: jobs 1146365 and 1146366
+
+Both runs used participant 300, the first 60 frames of each eye, both models,
+batch 8, eight native threads, seed `20261022`, source commit
+`5c158eb6c7c094a9a368bf353d9a88b57de3da86`, lockfile SHA-256
+`c6c78869cb0f527bfeb432c7bd84e60a2e29247e50f9a3d9582e4e75d9a2d2ce`,
+and rebuilt SIF SHA-256
+`51b8084f1dccba32f8a6be8343a51ba478cdb93b353b277ff892981e9c63dd76`.
+Both report torch 2.12.0+cu126 and CUDA build 12.6. The GPU kernel preflight
+passed, and all four GPU runners/model parameters were on `cuda:0` on gpu-1's
+Quadro RTX 5000. All four CPU runners were on CPU on compute-9.
+
+| Measurement, both eyes and models | CPU: 1146365 | GPU: 1146366 |
+| --- | ---: | ---: |
+| Extraction wall time | 15.305 s | 6.546 s |
+| Video decode/preprocessing/inference | 11.201 s | 2.705 s |
+| Model loading | 1.470 s | 1.387 s |
+| Geometry/assembly/NPZ | 0.529 s | 0.518 s |
+| Initialization | 16.153 s | 14.874 s |
+| Python elapsed before final report | 31.495 s | 21.455 s |
+| Timed `srun` wall time | 34.294 s | 24.270 s |
+| Python peak RSS | 1.314 GiB | 1.508 GiB |
+
+Extraction speedup is **2.338×**; the video stage is **4.142×** faster. Python
+elapsed speedup including initialization is 1.468×, and timed `srun` speedup
+is 1.413×. These are one short trial per device on different node types,
+not a repeated sustained-throughput comparison. The first GPU video stage
+took 1.334 s versus 0.418–0.532 s for subsequent passes, consistent with
+startup/warm-up costs. Geometry and model loading are not the first targets
+to rewrite based on these results.
+
+The GPU process peaked at 227.1 MiB allocated and 354.0 MiB reserved in the
+PyTorch allocator. GPU 0's one-second samples peaked at 495 MiB total memory
+and 52% utilization; these samples are too sparse and startup-heavy to infer
+steady-state utilization. There is substantial apparent memory headroom for
+a small larger-batch screen on the 16-GiB GPU.
+
+Both trials' hashes, archives, frame counts, settings, models, and input
+identities passed `compare`. QC was separately recomputed from all eight
+NPZ bundles and exactly matched the saved QC. Every bundle has 60 valid fits;
+there are no changed nonfinite patterns. CPU/GPU values are not byte-identical:
+maximum raw keypoint-coordinate difference was 0.0000763 pixels, maximum
+fitted eyelid-coordinate difference was 0.003172 pixels, maximum pupil-center
+coordinate difference was 0.00000827 pixels, and maximum pupil-diameter
+difference was 0.0000141 pixels. These differences are very small for this
+segment, but do not establish model accuracy or agreement over the cohort.
+The earlier low eyelid-confidence finding remains.
+
+Reproduce the paired audit/comparison with:
+
+```bash
+uv run --locked python benchmarks/benchmark_pylids.py compare \
+  --reference exports/benchmark-1146365/trial \
+  --candidate exports/benchmark-1146366/trial \
+  --output exports/comparison-1146365-1146366.json
+```
+
+These smoke tests were followed by the batch screen and repeat confirmation
+reported above. No additional image rebuild was needed for either, and the
+same image can run the participant-worker scaling benchmark.
 
 ## First smoke results: jobs 1146301 and 1146302
 
@@ -60,8 +302,8 @@ the PyTorch index; torch 2.12.0 and torchvision 0.27.0 are unchanged upstream
 versions. The image recipe rejects a different CUDA/wheel version at build
 time before installing the models. This follows the official
 [PyTorch installation matrix](https://pytorch.org/get-started/previous-versions/)
-and is a candidate compatibility fix, pending a rebuilt image and cluster
-validation. Build `GLARE-pylids-extractor-cu126.sif` as described in the
+and resolved the failure in jobs 1146365/1146366 above. To reproduce, build
+`GLARE-pylids-extractor-cu126.sif` as described in the
 [README](../README.md#cluster-image), then set `CONTAINER_IMAGE` to that new
 file. Validate the actual CUDA kernel and both models on Nyx; rerun the CPU and GPU
 smoke tests with that same rebuilt image before starting the batch screen.
@@ -254,8 +496,8 @@ exports and use a separate output root for production.
 4. Test four independent participant workers only after the single-worker
    choice. Compare identical work on one versus four distinct GPUs, alternate
    phase order, verify numeric outputs, and record worker CPU/RAM/GPU peaks.
-   This controller is a next step; it is deliberately not implemented before
-   the first timings are available.
+   The controller is now available as `benchmarks/run_parallel.sh`; the actual
+   four-GPU throughput remains to be measured.
 5. Run a longer segment or one complete participant to check RAM growth and
    full-run overhead. Short tests re-encode eye1, whereas full eye1 input passes
    through unchanged. Short-test rates therefore do not include full source
