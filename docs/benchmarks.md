@@ -1,11 +1,77 @@
 # Pylids cluster optimization: investigation and first benchmarks
 
-Status: benchmark preparation, 2026-10-22. **No cluster speedup or production
-configuration has been established.** Keep the existing extractor defaults
+Status: first cluster smoke tests reviewed, 2026-10-23. CPU extraction passed;
+GPU execution is blocked by the image/driver combination described below.
+**No cluster speedup or production configuration has been established.**
+Keep the existing extractor defaults
 until these short measurements identify a useful change. The timestamp and
 Py-Feat repositories provide the pattern: compatibility check, small screen,
 repeat the winner, then test independent participant workers. Their winning
 settings are not evidence for Pylids.
+
+## First smoke results: jobs 1146301 and 1146302
+
+Both jobs requested participant 300, first 60 frames per eye, both models,
+batch 8, eight native threads, and seed `20261022`. Both used source commit
+`6393abc80cfbec5012fdaee6c44d904910c3bb35`, lockfile SHA-256
+`afacb10c272b182d56d035e5ca58aa34d7121b1bead3482c52fad8ad461efe26`,
+and SIF SHA-256
+`ea2cad797b3ddefb000d4914eb4b1acc78e7ea680feb2a5db562be567e31f1f4`.
+Source videos are 320 × 240; eye0 has 379,123 frames and eye1 has 356,579.
+
+| Measurement | CPU: 1146301, compute-16 | GPU: 1146302, gpu-1 |
+| --- | --- | --- |
+| Result | Complete; all four runners verified on CPU | Failed during CUDA availability check; no runners or exports |
+| Extraction wall time, both eyes/models | 15.742 s | No measurement |
+| Initialization, including imports | 17.199 s | No completed measurement |
+| Python elapsed before final report | 32.971 s | No completed measurement |
+| Timed `srun` wall time in Slurm log | 36.293 s | 6.110 s to failure; not throughput |
+| Python peak RSS | 1.334 GiB | Not measured |
+
+CPU stage times were 11.752 s in video decoding/preprocessing/inference
+(74.7% of extraction), 1.426 s model loading (9.1%), 0.773 s keypoint setup/I/O
+(4.9%), 0.729 s bundle validation/publication (4.6%), 0.526 s geometry/assembly/NPZ
+(3.3%), 0.483 s clip preparation (3.1%), and 0.052 s other work (0.3%).
+Extraction throughput was 7.623 eye frames/s with both models included.
+This is a single short run with startup overhead, not sustained full-run
+throughput. The measured CPU pipeline suggests prioritizing GPU inference
+before rewriting geometry fitting or file publication; the video stage does
+include CPU decoding/transforms and is not entirely GPU-accelerable work.
+
+The CPU NPZ/QC hashes and archive integrity were checked using `auditTrial` in
+`benchmarks/benchmark_pylids.py`. QC was also recomputed with `buildQc` from
+every saved NPZ and matched the saved JSON exactly. All four bundles contain
+60 frames with 60 structurally valid fits. Mean eyelid confidence was 0.447
+(eye0) and 0.351 (eye1); every eyelid frame was below the wrapper's 0.5
+low-confidence threshold. Mean pupil confidence was 0.593 and 0.561, with no
+frames below that threshold. Producing valid geometry does not establish
+measurement accuracy, even when the aggregate `quality_status` says `pass`.
+
+The GPU image reports `torch==2.12.0+cu130`, CUDA build 13.0. The host has four
+16-GiB Quadro RTX 5000 GPUs and NVIDIA driver 570.124.06 (`nvidia-smi` reports
+CUDA 12.8). PyTorch explicitly reports that the driver is too old; the harness
+correctly refused CPU fallback. Recorded GPU samples stayed at 0% utilization
+and 1 MiB memory per device. NVIDIA documents a minimum driver of 580 for
+[CUDA 13.x minor-version compatibility](https://docs.nvidia.com/deploy/cuda-compatibility/minor-version-compatibility.html).
+The failed job says nothing about GPU speed or CPU/GPU numerical agreement.
+
+The locked Linux environment now explicitly selects CUDA 12.6 builds from
+the PyTorch index; torch 2.12.0 and torchvision 0.27.0 are unchanged upstream
+versions. The image recipe rejects a different CUDA/wheel version at build
+time before installing the models. This follows the official
+[PyTorch installation matrix](https://pytorch.org/get-started/previous-versions/)
+and is a candidate compatibility fix, pending a rebuilt image and cluster
+validation. Build `GLARE-pylids-extractor-cu126.sif` as described in the
+[README](../README.md#cluster-image), then set `CONTAINER_IMAGE` to that new
+file. Validate the actual CUDA kernel and both models on Nyx; rerun the CPU and GPU
+smoke tests with that same rebuilt image before starting the batch screen.
+The current CPU result remains a historical baseline for the original image.
+
+Evidence is under `exports/benchmark-1146301/`, `exports/benchmark-1146302/`,
+and `exports/slurm-114630{1,2}.out`. These copied cluster artifacts are ignored
+by Git; keep them with the report when transferring results. Production
+extraction settings remain unchanged; the CUDA wheel selection and image
+build validation were updated after diagnosing this failure.
 
 ## What actually runs
 

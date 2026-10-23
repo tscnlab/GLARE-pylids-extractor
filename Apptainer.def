@@ -20,4 +20,19 @@ From: ghcr.io/astral-sh/uv:0.12.20-python3.10-trixie-slim
     cd /app
     # Install dependencies only; extraction code runs from the host checkout.
     uv sync --locked --no-install-project --no-cache
+    # Catch an accidental return to CUDA 13 without needing a build-time GPU.
+    .venv/bin/python -c '
+import torch
+import torchvision
+
+versions = {
+    "torch": (torch.__version__, "2.12.0+cu126"),
+    "torchvision": (torchvision.__version__, "0.27.0+cu126"),
+    "CUDA": (torch.version.cuda, "12.6"),
+}
+for name, (actual, expected) in versions.items():
+    if actual != expected:
+        raise RuntimeError(f"Expected {name} {expected}, got {actual}")
+    print(f"Validated {name}: {actual}")
+'
     XDG_CONFIG_HOME=/opt/pylids-config .venv/bin/python install_models.py

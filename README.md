@@ -48,10 +48,17 @@ PyTorch. Model weights are downloaded and cached on the first extraction.
 
 `Apptainer.def` installs the locked Python 3.10 dependencies, FFmpeg, and both
 Pylids models. It copies only `pyproject.toml`, `uv.lock`, and the standalone
-`install_models.py`. Build on Linux from the repository root:
+`install_models.py`. Linux resolves torch 2.12.0 and torchvision 0.27.0 from
+the explicit PyTorch CUDA 12.6 index. This avoids the CUDA 13 builds that
+failed on Nyx's 570-series driver. Other platforms retain their normal PyPI
+packages. The image build checks both wheel versions and the CUDA build
+version before installing/loading models; it does not require a GPU.
+
+Build on Linux from the repository root, keeping the earlier image for
+reference:
 
 ```bash
-apptainer build --fakeroot pylids.sif Apptainer.def
+apptainer build --fakeroot GLARE-pylids-extractor-cu126.sif Apptainer.def
 ```
 
 Run the current checkout using the image's Python environment. Pylids writes
@@ -60,10 +67,10 @@ and mount it at the original container path:
 
 ```bash
 job_cache=$(mktemp -d "${TMPDIR:-/tmp}/pylids-config.XXXXXX")
-apptainer exec --cleanenv --bind "$job_cache:/model-cache" pylids.sif \
+apptainer exec --cleanenv --bind "$job_cache:/model-cache" GLARE-pylids-extractor-cu126.sif \
     cp -R /opt/pylids-config/. /model-cache/
 apptainer exec --cleanenv --bind "$PWD:/src:ro" \
-    --bind "$job_cache:/opt/pylids-config" pylids.sif \
+    --bind "$job_cache:/opt/pylids-config" GLARE-pylids-extractor-cu126.sif \
     /app/.venv/bin/python /src/extract_pylids.py \
     --data-folder /data/300 --output-folder /exports
 ```
@@ -76,6 +83,16 @@ Code changes only require updating the checkout. Rebuild for dependency or
 model changes. The installer downloads and loads both checkpoints on CPU
 during building; no GPU or input video is needed. Add `--nv` to Apptainer for
 CUDA jobs.
+
+After rebuilding, rerun both smoke tests with the same new image. CPU-only
+model loading during the build does not validate a CUDA kernel on Nyx:
+
+```bash
+export CONTAINER_IMAGE="$PWD/GLARE-pylids-extractor-cu126.sif"
+export DATA_ROOT=/path/to/participant-root
+sbatch benchmarks/run_benchmark.sh
+DEVICE=cuda sbatch --partition=gpu --exclusive benchmarks/run_benchmark.sh
+```
 
 The installer uses Figshare's direct download endpoint, preserving Pylids'
 model IDs and private-link parameters. The website links in the pinned Pylids
