@@ -1,13 +1,147 @@
 # Pylids cluster optimization: investigation and first benchmarks
 
-Status: rebuilt-image smoke tests, batch screen, and repeat confirmation passed.
+Status: smoke, batch confirmation, and four-participant scaling tests passed.
 The rebuilt CUDA 12.6 image resolves the original driver incompatibility.
 GPU extraction was 2.34 times faster in the 60-frame smoke test. Batch 8 was
-fastest in the 600-frame screen and repeated 2,000-frame tests. Retain batch 8
-and move to participant concurrency testing. The timestamp and
+fastest in the 600-frame screen and repeated 2,000-frame tests. Four workers
+on four GPUs achieved 3.94× scaling on identical short segments. Retain
+batch 8 and eight native threads per worker; full-length RAM/I/O validation
+remains before declaring the four-worker configuration production-ready. The timestamp and
 Py-Feat repositories provide the pattern: compatibility check, small screen,
 repeat the winner, then test independent participant workers. Their winning
 settings are not evidence for Pylids.
+
+## Full-length pilot: one complete participant
+
+Start with one complete participant before multiplying the unmeasured
+whole-video RAM footprint across four workers. The single-worker benchmark
+supports `FRAMES=0`: each eye runs to its own end, both models run at batch 8,
+raw sources are hashed once each, eye0 is fully rotated, and full eye1 input
+passes through unchanged. This exercises the normal full-extraction path;
+it does not clip both eyes to a common frame count. `START_FRAME` must be 0.
+
+After pushing this checkout and pulling it on Nyx, launch from the repository
+root using the existing rebuilt image:
+
+```bash
+export DATA_ROOT=/path/to/participant-root
+export CONTAINER_IMAGE="$PWD/GLARE-pylids-extractor-cu126.sif"
+DEVICE=cuda PARTICIPANT=300 FRAMES=0 BATCH_SIZE=8 THREADS=8 \
+  sbatch --job-name=pylids-full-pilot --partition=gpu --exclusive \
+    --cpus-per-task=8 --mem=32G --time=12:00:00 benchmarks/run_benchmark.sh
+```
+
+No image rebuild is needed. The pilot requests one GPU worker with eight
+native threads, 32 GiB host memory, and a twelve-hour limit. Nyx's exclusive
+node policy still reserves the GPU node. The time/memory requests are pilot
+budgets, not measured full-run requirements. Do not modify the checkout or
+raw data while the job is running.
+
+Results default to `exports/pilot-<job-id>/`, including the SIF hash, GPU
+samples, and `trial/summary.json` plus four NPZ/QC/manifest bundles under
+`trial/exports/300/`. The summary records `frames: null` for full mode and
+actual per-eye source lengths. The audit requires complete source hashes
+and each bundle's frame count to match that eye's source metadata. A failed
+coverage check is an error to investigate, not permission to truncate rows.
+
+Inspect the Slurm log and trial summary after completion. We need peak Python
+RSS, phase durations, actual per-eye frame coverage, full-file source hashes,
+and QC/fit failures. Python peak RSS excludes FFmpeg child memory; also retain
+Slurm's accounting information for the job:
+
+```bash
+sacct -j JOB_ID --format=JobID,State,Elapsed,MaxRSS,ReqMem,ExitCode
+```
+
+After a successful full pilot, choose a full-worker memory budget with
+headroom and validate it against node RAM before preparing the four-worker
+production queue/resume. The short-run 1.57-GiB worker peak is not a suitable
+full-run memory estimate.
+
+## Participant scaling results: job 1147070
+
+The first 2,000 frames per eye of participants 300–303 were processed with
+both models, batch 8, eight native threads per worker, and seed `20261022`.
+Both phases ran on gpu-1 with source commit
+`dd562ffe4fe2c564fe69e1a78e2717779f9bbb30`, lockfile SHA-256
+`c6c78869cb0f527bfeb432c7bd84e60a2e29247e50f9a3d9582e4e75d9a2d2ce`,
+and SIF SHA-256
+`51b8084f1dccba32f8a6be8343a51ba478cdb93b353b277ff892981e9c63dd76`.
+Sequential work used GPU 0; concurrent participants used four distinct
+Quadro RTX 5000 GPU UUIDs, each with one worker. All CUDA kernel checks and
+all 32 model runner device/batch checks passed.
+
+| Same work: four participants, both eyes/models | One GPU, sequential | Four GPUs, concurrent |
+| --- | ---: | ---: |
+| Phase wall time | 412.189 s | 104.510 s |
+| Eye frames/s, both models included | 38.817 | 153.095 |
+| Throughput speedup | Baseline | 3.944× |
+| Efficiency relative to ideal four-GPU scaling | Baseline | 98.60% |
+
+Per-participant extraction times were 82.60, 85.20, 87.14, and 85.64 seconds
+sequentially, versus 83.45, 86.05, 87.13, and 86.56 seconds concurrently.
+The largest slowdown for an individual participant was 1.08%, supporting
+little observed interference at four workers for this workload. This phase
+measurement includes startup and short-clip preparation, as defined below.
+The common preflight/model-cache copies are excluded. This is one phase pair
+with sequential work first, not a repeated or order-balanced experiment.
+
+Python peak RSS was 1.56–1.57 GiB per worker. Every worker recorded 227.1 MiB
+peak allocated and 354 MiB peak reserved in the PyTorch GPU allocator;
+one-second device samples peaked at 495 MiB total memory on each active GPU.
+Sampled GPU utilization averaged 31.25% on GPU 0 in the sequential phase and
+30.16–30.88% per GPU in the parallel phase, including imports and CPU stages.
+Average Python-process CPU use during extraction was about 2.65 cores per
+concurrent worker; eight remains the tested thread budget, not a claim that
+all eight cores are continuously busy. These short-run measurements do not
+establish full-video host-memory requirements. Neither nearly linear scaling
+nor these utilization averages establish maximum possible GPU throughput.
+
+The complete report was independently regenerated locally with
+`collectResults`; it exactly matched the recorded report except for the new
+completion timestamp. This rechecked hashes, source/plan consistency,
+physical GPU assignments, frame coverage, recomputed QC, and numeric arrays
+for all 32 bundles (16 matched eye/model pairs). There were **zero changed
+fit-validity frames and zero changed nonfinite patterns**. Each phase had
+31,217 valid model-frame fits out of 32,000, with the same failed frames.
+
+Numeric values were not exactly identical. Maximum raw keypoint-coordinate
+difference was 0.00003052 pixels. Maximum fitted eyelid-coordinate difference
+was 0.014367 pixels; maximum pupil-diameter difference was 0.018526 pixels,
+pupil-center difference 0.014800 pixels, and full ellipse-axis difference
+0.030036 pixels. No eyelid-coordinate or pupil-diameter change exceeded
+0.1 pixels. The 99th-percentile absolute upper-eyelid coordinate difference
+was 0.0001121 pixels; 73 of 16,000 pupil-diameter values differed at all.
+This is strong agreement on these segments, not a measurement-accuracy
+validation or a promise of bitwise reproducibility. Participant 300 emitted
+poorly conditioned polynomial-fit warnings in both phases; these are not
+unique to concurrent execution.
+
+Reproduce the audit after copying the full result folder:
+
+```bash
+uv run --locked python benchmarks/benchmark_parallel.py report \
+  --output-folder exports/scaling-1147070
+```
+
+**Conclusion:** use four independent participant workers, one GPU each,
+batch 8, and eight native threads per worker (32 CPUs total) as the candidate
+production configuration. Additional small batch screens are not warranted
+by the current evidence. The next main validation is a full-length pilot to
+check RAM growth, complete source hashing, full eye0 rotation, unchanged
+full-video eye1 input, and output/storage costs. Source lengths here are
+342,846–379,123 frames per eye, so the 2,000-frame test covers only about
+0.5–0.6% of each recording. Do not extrapolate the 1.57-GiB host-memory peak
+as a full-video requirement.
+
+A reversed phase-order repeat can check residual cache/order effects if
+needed. More workers per GPU might improve utilization, but remain untested
+and multiply the unverified full-video RAM footprint; retain one per GPU
+until the long pilot is understood. Once the pilot is satisfactory, freeze
+device/thread/batch/worker settings in normal extraction provenance and add
+the production queue, isolated caches, source consistency and safe resume.
+Raw evidence remains in `exports/scaling-1147070/` and
+`exports/slurm-1147070.out`, ignored by Git.
 
 ## Batch confirmation: job 1146612
 
@@ -61,14 +195,14 @@ uv run --locked python benchmarks/benchmark_pylids.py compare \
   --output exports/comparison-1146612-b32-b8.json
 ```
 
-## Next job: one versus four participant workers
+## Reproducing the one-versus-four participant benchmark
 
 `benchmarks/run_parallel.sh` processes the same four participants in two
 phases: sequentially on one GPU, then concurrently on four distinct GPUs.
 Defaults are participants 300–303, first 2,000 frames per eye, both models,
 batch 8, eight native threads per worker, seed `20261022`, one exclusive Nyx
-GPU node, 32 CPUs, and one hour. These are benchmark controls; a four-worker
-production setting has not yet been validated.
+GPU node, 32 CPUs, and one hour. These settings were validated for the short
+segments in job 1147070; full-length production behaviour remains untested.
 
 After updating the cluster checkout, launch from its repository root:
 
@@ -496,8 +630,8 @@ exports and use a separate output root for production.
 4. Test four independent participant workers only after the single-worker
    choice. Compare identical work on one versus four distinct GPUs, alternate
    phase order, verify numeric outputs, and record worker CPU/RAM/GPU peaks.
-   The controller is now available as `benchmarks/run_parallel.sh`; the actual
-   four-GPU throughput remains to be measured.
+   The controller is available as `benchmarks/run_parallel.sh`; job 1147070
+   measured 3.94× scaling with unchanged fit-validity masks on short segments.
 5. Run a longer segment or one complete participant to check RAM growth and
    full-run overhead. Short tests re-encode eye1, whereas full eye1 input passes
    through unchanged. Short-test rates therefore do not include full source

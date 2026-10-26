@@ -303,6 +303,10 @@ memory, and output differences. Production settings await cluster measurements.
 Batch 8 has been retained after repeated cluster tests. The next scaling
 benchmark is `sbatch benchmarks/run_parallel.sh`: the same four participants
 on one versus four GPUs, with isolated containers and a paired output audit.
+That benchmark achieved 3.94× scaling. The next validation is the
+[full-length pilot](docs/benchmarks.md#full-length-pilot-one-complete-participant):
+`FRAMES=0` with `benchmarks/run_benchmark.sh` analyzes each complete eye video
+with full source hashes and stores results in `exports/pilot-<job-id>/`.
 
 Rotated and shortened analysis videos are cached in
 `<output-folder>/.pylids-work`. The cache records the source hash and transform

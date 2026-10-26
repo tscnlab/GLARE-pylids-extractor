@@ -34,6 +34,7 @@ class BenchmarkTests(unittest.TestCase):
         self.device = "cpu"
         self.analyzeOptions = []
         self.metadata = {"frame_count": 2, "frame_width": 192, "frame_height": 192}
+        self.frameCounts = (2, 2)
         self.torch = SimpleNamespace(
             __version__="test", version=SimpleNamespace(cuda=None),
             manual_seed=Mock(), set_num_threads=Mock(), set_num_interop_threads=Mock(),
@@ -77,25 +78,30 @@ class BenchmarkTests(unittest.TestCase):
     def analyzePylids(self, **options):
         """Generate actual valid NPZ files after traversing the timed DLC seam."""
         self.implementation.dlc_estimate_kpts(options["batch_sz"])
+        frameCount = self.frameCounts[options["eye_id"]]
         output = {
-            "dlc_kpts_x": np.ones((2, 4)), "dlc_kpts_y": np.ones((2, 4)),
-            "dlc_confidence": np.full((2, 4), 0.9),
-            "id": np.full(2, options["eye_id"]),
+            "dlc_kpts_x": np.ones((frameCount, 4)), "dlc_kpts_y": np.ones((frameCount, 4)),
+            "dlc_confidence": np.full((frameCount, 4), 0.9),
+            "id": np.full(frameCount, options["eye_id"]),
         }
         if "eyelid" in options["model_name"]:
-            output.update({name: np.ones((2, 3)) for name in
+            output.update({name: np.ones((frameCount, 3)) for name in
                            ("eyelid_up_y", "eyelid_lo_y", "eyelid_x")})
         else:
             output.update({
                 "ellipse": np.array([{"center": [1., 2.], "axes": [4., 6.],
-                                      "angle": 0.}] * 2, dtype=object),
-                "confidence": np.full(2, .9), "norm_pos": np.ones((2, 2)),
-                "diameter": np.full(2, 5.),
+                                      "angle": 0.} for _ in range(frameCount)], dtype=object),
+                "confidence": np.full(frameCount, .9), "norm_pos": np.ones((frameCount, 2)),
+                "diameter": np.full(frameCount, 5.),
             })
         np.savez(Path(options["dest_folder"]) / "dlc_annotation.npz", **output)
         return output
 
-    def runTrial(self, name, batchSize=8, device="cpu"):
+    def videoMetadata(self, path):
+        """Return metadata matching each fake eye's potentially different full length."""
+        return {**self.metadata, "frame_count": self.frameCounts[int(Path(path).stem[-1])]}
+
+    def runTrial(self, name, batchSize=8, device="cpu", frames=2):
         """Run the full benchmark on fake models while preserving real bundle validation."""
         folder = self.root / name
         provenance = {"git_commit": "test", "source_fingerprint": "test"}
@@ -112,17 +118,45 @@ class BenchmarkTests(unittest.TestCase):
             patch("pylidsPipeline.batch.getExtractorProvenance", return_value=provenance),
             patch("pylidsPipeline.batch.prepareAnalysisVideo",
                   side_effect=lambda **options: options["sourceVideo"]),
-            patch("pylidsPipeline.bundle.videoMetadata", return_value=self.metadata),
-            patch("pylidsPipeline.extraction.videoMetadata", return_value=self.metadata),
+            patch("pylidsPipeline.bundle.videoMetadata", side_effect=self.videoMetadata),
+            patch("pylidsPipeline.extraction.videoMetadata", side_effect=self.videoMetadata),
             patch("pylidsPipeline.bundle.ffmpegVersion", return_value="test"),
             redirect_stdout(io.StringIO()),
         ):
             benchmark.main([
                 "run", "--data-folder", str(self.participant), "--output-folder", str(folder),
-                "--device", device, "--threads", "2", "--frames", "2",
+                "--device", device, "--threads", "2", "--frames", str(frames),
                 "--batch-size", str(batchSize),
             ])
         return folder
+
+    def test_full_pilot_hashes_sources_and_preserves_unequal_eye_lengths(self):
+        """Full mode runs each eye to its own end, without clipping to a common count."""
+        self.frameCounts = (2, 3)
+        folder = self.runTrial("full", frames=0)
+        summary, bundles = benchmark.auditTrial(folder)
+        self.assertIsNone(summary["frames"])
+        self.assertEqual(summary["eye_frames"], 5)
+        for relative, (manifest, qc) in bundles.items():
+            eye = relative.split("/")[1]
+            self.assertEqual(qc["frame_count"], self.frameCounts[int(eye[-1])])
+            self.assertIsNone(manifest["extraction_config"]["test_duration_frames"])
+            self.assertEqual(manifest["input_video_identity"]["sha256_scope"], "full_file")
+            self.assertEqual(manifest["input_video_sha256"],
+                             sha256File(self.participant / f"{eye}.mp4"))
+        # Both features must cover the complete source, not a truncated analysis video.
+        path = folder / "summary.json"
+        summary["source_videos"]["eye1"]["frame_count"] = 4
+        writeJsonAtomic(summary, path)
+        with self.assertRaisesRegex(ValueError, "Unexpected frame coverage"):
+            benchmark.auditTrial(folder)
+
+    def test_full_mode_requires_zero_start_frame(self):
+        """A partial tail cannot be labeled a full-length pilot."""
+        with redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
+            benchmark.main(["run", "--data-folder", str(self.participant),
+                            "--output-folder", str(self.root / "invalid"),
+                            "--device", "cpu", "--frames", "0", "--start-frame", "1"])
 
     def test_fresh_trial_records_real_settings_and_disjoint_stage_times(self):
         """Four model calls receive explicit CPU/batch settings and produce audited bundles."""

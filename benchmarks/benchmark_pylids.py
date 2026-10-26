@@ -1,4 +1,4 @@
-"""Time one bounded Pylids trial, or compare two trials' exported arrays.
+"""Time one bounded/full-length Pylids trial, or compare its exported arrays.
 
 Instrumentation is scoped to this script and the pinned Pylids/DLC APIs. The
 normal extractor's defaults and numerical fitting functions are unchanged.
@@ -75,12 +75,19 @@ def auditTrial(folder):
         validateNpzArchive(bundle / "dlc_annotation.npz")
         qc = json.loads((bundle / "qc.json").read_text())
         config = manifest["extraction_config"]
+        expectedFrames = (summary["frames"] if summary["frames"] is not None else
+                          summary["source_videos"][relative.split("/")[-2]]["frame_count"])
         if (manifest["reused"] or qc["integrity_status"] != "pass" or
-                qc["frame_count"] != summary["frames"] or
-                manifest["analysis_video"]["frame_count"] != summary["frames"] or
+                expectedFrames is None or expectedFrames < 1 or
+                qc["frame_count"] != expectedFrames or
+                manifest["analysis_video"]["frame_count"] != expectedFrames or
                 config["test_start_frame"] != summary["start_frame"] or
                 config["test_duration_frames"] != summary["frames"]):
             raise ValueError(f"Unexpected frame coverage or reused bundle: {bundle}")
+        if summary["frames"] is None and (
+                manifest["input_video_identity"]["sha256_scope"] != "full_file" or
+                not manifest["input_video_sha256"]):
+            raise ValueError(f"Full-length pilot requires complete source hashes: {bundle}")
         bundles[relative] = (manifest, qc)
     if len(bundles) != 4:
         raise ValueError("Expected both eyes and both models (four bundles)")
@@ -106,7 +113,7 @@ def stageTotals(events, extractionSeconds):
 
 
 def runTrial(args):
-    """Run both models on both eyes and save timings, effective settings, and QC."""
+    """Run both models/eyes, with frames=0 selecting full videos and source hashing."""
     configureThreads(args.threads)
     folder = args.output_folder.resolve()
     folder.mkdir(parents=True, exist_ok=False)
@@ -129,7 +136,7 @@ def runTrial(args):
         "cuda_visible_devices": os.environ.get("CUDA_VISIBLE_DEVICES"),
         "threads": args.threads, "torch_interop_threads": 1,
         "opencv_threads": 1, "seed": args.seed,
-        "start_frame": args.start_frame, "frames": args.frames,
+        "start_frame": args.start_frame, "frames": args.frames or None,
         "thread_environment": {key: os.environ[key] for key in THREAD_VARIABLES},
         "cpu_affinity": (sorted(os.sched_getaffinity(0))
                          if hasattr(os, "sched_getaffinity") else None),
@@ -184,7 +191,7 @@ def runTrial(args):
         for video in videos:
             metadata = videoMetadata(video.videoPath)
             count = metadata["frame_count"]
-            if count is None or count < args.start_frame + args.frames:
+            if count is None or count < 1 or count < args.start_frame + args.frames:
                 raise ValueError(f"Requested segment exceeds video: {video.videoPath}")
             summary["source_videos"][video.eyeId] = metadata
 
@@ -266,7 +273,7 @@ def runTrial(args):
             results = batch.extractDataFolders(
                 [args.data_folder], folder / "exports", workFolder=work,
                 batchSize=args.batch_size, testStartFrame=args.start_frame,
-                testDurationFrames=args.frames, progress=True,
+                testDurationFrames=args.frames or None, progress=True,
             )
             synchronize()
             summary["extraction_seconds"] = time.perf_counter() - started
@@ -296,8 +303,12 @@ def runTrial(args):
         summary["quality"] = {key: qc for key, (_, qc) in bundles.items()}
         summary["process_seconds_before_final_report"] = time.perf_counter() - PROCESS_START
         # Each eye frame is counted once even though two models analyze it.
+        summary["eye_frames"] = (
+            2 * args.frames if args.frames else
+            sum(video["frame_count"] for video in summary["source_videos"].values())
+        )
         summary["eye_frames_per_second_both_models"] = (
-            2 * args.frames / summary["extraction_seconds"]
+            summary["eye_frames"] / summary["extraction_seconds"]
         )
         writeJsonAtomic(summary, folder / "summary.json")
         print(json.dumps(summary, indent=2), flush=True)
@@ -374,8 +385,8 @@ def compareTrials(args):
         feature = relative.split("/")[-1]
         if buildQc(raw, feature) != qc or buildQc(otherRaw, feature) != otherQc:
             raise ValueError(f"QC does not match exported arrays: {relative}")
-        valid = fitValidity(raw, feature, left["frames"])
-        otherValid = fitValidity(otherRaw, feature, right["frames"])
+        valid = fitValidity(raw, feature, qc["frame_count"])
+        otherValid = fitValidity(otherRaw, feature, otherQc["frame_count"])
         arrays = numericArrays(raw)
         otherArrays = numericArrays(otherRaw)
         if arrays.keys() != otherArrays.keys():
@@ -429,7 +440,8 @@ def main(arguments=None):
     run.add_argument("--batch-size", type=int, default=8)
     run.add_argument("--threads", type=int, default=8)
     run.add_argument("--start-frame", type=int, default=0)
-    run.add_argument("--frames", type=int, default=60)
+    run.add_argument("--frames", type=int, default=60,
+                     help="Frames per eye; 0 analyzes each complete eye video")
     run.add_argument("--seed", type=int, default=20261022)
     run.add_argument("--expected-source", help="Refuse source changes after a controller plan")
     compare = modes.add_parser("compare")
@@ -438,8 +450,10 @@ def main(arguments=None):
     compare.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(arguments)
     if args.mode == "run":
-        if min(args.batch_size, args.threads, args.frames) < 1 or args.start_frame < 0:
-            parser.error("batch size, threads, frames must be positive; start must be nonnegative")
+        if min(args.batch_size, args.threads) < 1 or min(args.frames, args.start_frame) < 0:
+            parser.error("batch size/threads must be positive; frames/start must be nonnegative")
+        if args.frames == 0 and args.start_frame != 0:
+            parser.error("Full-length mode (--frames 0) requires --start-frame 0")
         if not 0 <= args.seed < 2**32:
             parser.error("seed must be between 0 and 2**32 - 1")
         runTrial(args)

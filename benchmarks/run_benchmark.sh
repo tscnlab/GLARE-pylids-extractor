@@ -7,7 +7,8 @@
 #SBATCH --partition=compute
 #SBATCH --output=slurm-%j.out
 
-# One fresh trial, both eyes and both models. Launch from the repository root.
+# One fresh trial, both eyes/models. FRAMES=0 selects a full-length pilot.
+# Launch from the repository root.
 set -euo pipefail
 : "${DATA_ROOT:?Set DATA_ROOT to the root containing participant folders}"
 : "${SLURM_JOB_ID:?Submit this script with sbatch}"
@@ -42,7 +43,9 @@ case "${DEVICE}" in
     *) printf 'DEVICE must be cpu or cuda\n' >&2; exit 2 ;;
 esac
 
-output_folder="${OUTPUT_FOLDER:-${PWD}/exports/benchmark-${SLURM_JOB_ID}}"
+run_label=benchmark
+if [[ "${FRAMES}" == 0 ]]; then run_label=pilot; fi
+output_folder="${OUTPUT_FOLDER:-${PWD}/exports/${run_label}-${SLURM_JOB_ID}}"
 mkdir -p "$(dirname "${output_folder}")"
 mkdir "${output_folder}"  # Fail if a previous trial could be reused.
 job_work=$(mktemp -d "${SLURM_TMPDIR:-${TMPDIR:-/tmp}}/pylids-${SLURM_JOB_ID}.XXXXXX")
