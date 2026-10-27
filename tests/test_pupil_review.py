@@ -118,7 +118,8 @@ class PupilReviewTests(unittest.TestCase):
             bundle.mkdir()
             np.savez(bundle / "dlc_annotation.npz", **self.data(24))
             manifest = {"extraction_config": {"feature": "pupil", "eye_id": "eye1",
-                         "rotate_180": False, "test_duration_frames": None},
+                         "rotate_180": False, "test_duration_frames": None,
+                         "pupil_fit": {"keypoint_confidence_cutoff": .3}},
                         "analysis_video": {"sha256": "wrong"},
                         "npz_sha256": sha256File(bundle / "dlc_annotation.npz")}
             manifestPath = bundle / "manifest.json"
@@ -138,6 +139,7 @@ class PupilReviewTests(unittest.TestCase):
             self.assertEqual(report["source_sha256"], sha256File(video))
             self.assertEqual(report["summary"]["positive_saved_fits"], 24)
             self.assertEqual(report["minimum_points"], 6)
+            self.assertEqual(report["parameters"]["cutoff"], .3)
             for filename, digest in report["artifacts_sha256"].items():
                 self.assertEqual(sha256File(output / filename), digest)
             self.assertTrue((output / "index.html").exists())

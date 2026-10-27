@@ -227,17 +227,23 @@ def main():
     parser.add_argument("--bundle", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--seed", type=int, default=20261022)
-    parser.add_argument("--cutoff", type=float, default=0.4)
+    parser.add_argument("--cutoff", type=float,
+                        help="Saved fitting cutoff; inferred from manifest (legacy exports: 0.4).")
     parser.add_argument("--bins", type=int, default=10)
     parser.add_argument("--context-frames", type=int, default=120)
     parser.add_argument("--playback-fps", type=float, default=30)
     args = parser.parse_args()
-    if args.bins < 1 or args.context_frames < 1 or args.playback_fps <= 0 or not 0 <= args.cutoff <= 1:
-        parser.error("Require bins/context/fps > 0 and 0 <= cutoff <= 1")
+    if args.bins < 1 or args.context_frames < 1 or args.playback_fps <= 0:
+        parser.error("Require bins/context/fps > 0")
     if shutil.which("ffmpeg") is None:
         parser.error("ffmpeg is required")
     manifest = json.loads((args.bundle / "manifest.json").read_text())
     config = manifest["extraction_config"]
+    savedCutoff = config.get("pupil_fit", {}).get("keypoint_confidence_cutoff", .4)
+    if args.cutoff is None:
+        args.cutoff = savedCutoff
+    if not 0 <= args.cutoff <= 1 or args.cutoff != savedCutoff:
+        parser.error("Inspection cutoff must match the saved fitting policy; use refit_pupil.py for another cutoff")
     if (config["feature"] != "pupil" or config["eye_id"] != "eye1"
             or config["rotate_180"] or config["test_duration_frames"] is not None):
         parser.error("This diagnostic requires a full-length, unrotated pupil bundle (eye1)")

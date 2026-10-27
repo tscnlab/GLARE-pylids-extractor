@@ -1,6 +1,7 @@
 """Extract, validate, and persist one versioned Pylids feature bundle."""
 
 import importlib.metadata
+from contextlib import nullcontext
 import json
 import os
 import tempfile
@@ -23,6 +24,10 @@ from pylidsPipeline.bundle import (
     writeJsonAtomic,
 )
 from pylidsPipeline.provenance import getExtractorProvenance
+from pylidsPipeline.pupil import (
+    configuredPupilFit, defaultPupilKeypointCutoff, pupilFitConfig,
+    pupilFitSoftware, validatePupilCutoff,
+)
 
 
 modelNames = {
@@ -72,9 +77,10 @@ def _extractionConfig(
     testStartFrame,
     testDurationFrames,
     extractorProvenance,
+    pupilKeypointCutoff,
 ):
     """Return the complete reproducible configuration for one feature export."""
-    return {
+    config = {
         "feature": feature,
         "model": modelNames[feature],
         "eye_id": eyeId,
@@ -87,6 +93,9 @@ def _extractionConfig(
         "contract_version": exportSchemaVersion,
         "extractor_release": extractorProvenance,
     }
+    if feature == "pupil":
+        config["pupil_fit"] = pupilFitConfig(pupilKeypointCutoff)
+    return config
 
 
 def extractOutput(
@@ -102,12 +111,14 @@ def extractOutput(
     overwrite=False,
     sourceVideoSha256=None,
     extractorProvenance=None,
+    pupilKeypointCutoff=defaultPupilKeypointCutoff,
 ):
     """Create or reuse one validated Pylids NPZ, QC, and manifest bundle.
 
     ``analysisVideo`` is the prepared model input while ``sourceVideo`` retains
     raw-data identity. Eye, feature, batch, rotation, and bounded-test inputs
-    are recorded in the manifest. The returned dictionary includes the NPZ
+    and the pupil keypoint fitting cutoff are recorded in the manifest.
+    The returned dictionary includes the NPZ
     path and whether the existing bundle was reused.
     """
     if feature not in modelNames:
@@ -116,6 +127,7 @@ def extractOutput(
         raise ValueError("eyeId must be eye0 or eye1")
     if batchSize < 1:
         raise ValueError("batchSize must be at least one")
+    pupilKeypointCutoff = validatePupilCutoff(pupilKeypointCutoff)
     if not isinstance(testStartFrame, int) or testStartFrame < 0:
         raise ValueError("testStartFrame must be a nonnegative integer")
     if (testDurationFrames is not None and
@@ -158,6 +170,7 @@ def extractOutput(
         testStartFrame,
         testDurationFrames,
         extractorProvenance,
+        pupilKeypointCutoff,
     )
     manifest = matchingExport(
         outputFolder,
@@ -193,18 +206,20 @@ def extractOutput(
         dir=outputFolder.parent,
     ) as temporaryDirectory:
         temporaryFolder = Path(temporaryDirectory)
-        outputData = pylids.analyze_video(
-            eye_vid=str(analysisVideo),
-            model_name=modelNames[feature],
-            batch_sz=batchSize,
-            eye_id=int(eyeId.removeprefix("eye")),
-            estimate_pupils=True,
-            estimate_eyelids=True,
-            dest_folder=str(temporaryFolder),
-            save_dlc_output=False,
-            save_vid=False,
-            save_npz=True,
-        )
+        fitContext = configuredPupilFit(pupilKeypointCutoff) if feature == "pupil" else nullcontext()
+        with fitContext:
+            outputData = pylids.analyze_video(
+                eye_vid=str(analysisVideo),
+                model_name=modelNames[feature],
+                batch_sz=batchSize,
+                eye_id=int(eyeId.removeprefix("eye")),
+                estimate_pupils=True,
+                estimate_eyelids=True,
+                dest_folder=str(temporaryFolder),
+                save_dlc_output=False,
+                save_vid=False,
+                save_npz=True,
+            )
         temporaryNpz = temporaryFolder / npzFile
         if not temporaryNpz.is_file():
             raise RuntimeError(
@@ -222,6 +237,7 @@ def extractOutput(
         manifest = {
             "export_schema_version": exportSchemaVersion,
             "export_id": f"pylids-{feature}",
+            "operation": "extraction",
             "extractor": "glare-pylids-extractor",
             "extractor_version": __version__,
             "extractor_release": extractorProvenance,
@@ -252,6 +268,8 @@ def extractOutput(
             "generated_at": utcNow(),
             "reused": False,
         }
+        if feature == "pupil":
+            manifest["pupil_fit_software"] = pupilFitSoftware()
 
         outputFolder.mkdir(parents=True, exist_ok=True)
         (outputFolder / manifestFile).unlink(missing_ok=True)

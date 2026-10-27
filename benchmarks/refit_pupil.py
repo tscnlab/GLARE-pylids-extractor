@@ -1,7 +1,7 @@
 """Compare pupil confidence cutoffs offline on a verified review's exact frames.
 
-Replay Pylids' default six-point, non-RANSAC EllipseModel fit, verify the 0.4
-baseline against saved geometry, and reuse lossless raw pixels from the review
+Replay Pylids' default six-point, non-RANSAC EllipseModel fit, verify the saved
+cutoff's baseline (legacy: 0.4), and reuse lossless raw pixels from the review
 PNGs. This is a diagnostic experiment: it never rewrites extraction bundles.
 """
 
@@ -22,25 +22,8 @@ from skimage.measure import EllipseModel
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from benchmarks.inspect_pupil import renderFrame
 from pylidsPipeline.bundle import sha256File, writeJsonAtomic
-
-
-def refit(x, y, confidence, cutoff):
-    """Return a Pylids-format ellipse and diameter using its default fitting path."""
-    empty = {"center": [0., 0.], "axes": [0., 0.], "angle": 0.}
-    selected = np.asarray(confidence) > cutoff
-    if selected.sum() < 6:
-        return empty, 0.
-    points = np.vstack((np.asarray(x)[selected], np.asarray(y)[selected])).T
-    try:
-        model = EllipseModel()
-        model.estimate(points)
-        # Pinned Pylids evaluates residuals even when RANSAC is disabled.
-        model.residuals(points)
-        xc, yc, a, b, theta = model.params
-        return {"center": [float(xc), float(yc)], "axes": [float(2*a), float(2*b)],
-                "angle": float(theta * (180 / np.pi))}, float(np.mean([2*a, 2*b]))
-    except (ValueError, TypeError, ArithmeticError, np.linalg.LinAlgError):
-        return empty, 0.
+from pylidsPipeline.pupil import fitPupilFrame as refit
+from pylidsPipeline.provenance import getExtractorProvenance
 
 
 def positiveFit(ellipse, diameter):
@@ -116,6 +99,9 @@ def run(args):
     reportPath = args.review / "review.json"
     review = json.loads(reportPath.read_text())
     manifest = json.loads((args.bundle / "manifest.json").read_text())
+    baselineCutoff = manifest.get("extraction_config", {}).get("pupil_fit", {}).get("keypoint_confidence_cutoff", .4)
+    if baselineCutoff not in args.cutoffs:
+        raise ValueError("Comparison must include the source bundle's saved fitting cutoff")
     npz = args.bundle / "dlc_annotation.npz"
     if sha256File(npz) != review["npz_sha256"] or manifest != review["extraction_manifest"]:
         raise ValueError("Bundle does not match the verified visual review")
@@ -145,11 +131,11 @@ def run(args):
                  ("dlc_kpts_x", "dlc_kpts_y", "dlc_confidence")}
         fits = [refit(small["dlc_kpts_x"][0], small["dlc_kpts_y"][0],
                       small["dlc_confidence"][0], cutoff) for cutoff in args.cutoffs]
-        baseline = geometryVector(*fits[args.cutoffs.index(.4)])
+        baseline = geometryVector(*fits[args.cutoffs.index(baselineCutoff)])
         saved = geometryVector(data["ellipse"][frame], data["diameter"][frame])
         maximumDifference = max(maximumDifference, float(np.max(np.abs(baseline-saved))))
         if not np.allclose(baseline, saved, rtol=1e-6, atol=1e-4):
-            raise ValueError(f"Baseline 0.4 failed to reproduce saved frame {frame}")
+            raise ValueError(f"Baseline {baselineCutoff:g} failed to reproduce saved frame {frame}")
         annotation = labels.get(frame, {})
         with Image.open(args.review / filename) as original:
             width = original.width // 2
@@ -241,11 +227,14 @@ def run(args):
         '<title>Pupil cutoff comparison</title><body style="background:#171b22;color:white;'
         'font:16px sans-serif;max-width:1600px;margin:auto">'+"\n".join(body)+'</body></html>')
     result = {"cutoffs": args.cutoffs, "minimum_points": 6, "use_ransac": False,
+              "baseline_cutoff": baselineCutoff,
               "baseline_max_absolute_geometry_difference": maximumDifference,
               "baseline_rtol": 1e-6, "baseline_atol": 1e-4,
               "summary": summaries, "review_json_sha256": sha256File(reportPath),
               "source_sha256": review["source_sha256"], "npz_sha256": review["npz_sha256"],
               "script_sha256": sha256File(__file__), "manual_annotations": annotations,
+              "extractor_release": getExtractorProvenance(),
+              "pupil_fitter_sha256": sha256File(Path(__file__).resolve().parents[1]/"pylidsPipeline/pupil.py"),
               "manual_annotations_sha256": sha256File(args.annotations) if args.annotations else None,
               "runtime": {"python": platform.python_version(), "platform": platform.platform()},
               "scipy_wheel_metadata": distribution("scipy").read_text("WHEEL"),
@@ -254,7 +243,7 @@ def run(args):
               "artifacts_sha256": {p.name: sha256File(p) for p in sorted(args.output.iterdir())}}
     writeJsonAtomic(result, args.output / "comparison.json")
     print(json.dumps(summaries, indent=2))
-    print(f"Maximum 0.4 baseline geometry difference: {maximumDifference:g}")
+    print(f"Maximum {baselineCutoff:g} baseline geometry difference: {maximumDifference:g}")
     return result
 
 

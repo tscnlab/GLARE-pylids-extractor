@@ -364,11 +364,37 @@ uv pip install --python .venv/bin/python --no-deps --reinstall \
   'https://files.pythonhosted.org/packages/a0/6e/0c3bf90fae0e910c274db43304ebe25a6b391327f3f10b5dcc638c090795/scipy-1.15.3-cp310-cp310-macosx_12_0_arm64.whl#sha256=ad3432cb0f9ed87477a8d97f03b763fd1d57709f1bbde3c9369b1dff5503b253'
 ```
 
-The production pupil cutoff remains 0.4 pending review of this comparison and a
-check on another participant. Preserve raw keypoints and original row alignment
-when adopting any pupil refitting policy. Continue production preparation with
-eyelids as the priority and CUDA 12.6 / batch 8 / eight native threads as the
-tested performance settings.
+Following review, the user selected **0.3 as the production pupil fitting
+default**. `extract_pylids.py --pupil-keypoint-cutoff` exposes the setting, and
+every new pupil manifest records the effective policy. Eyelid fitting is
+unchanged. Continue production preparation with eyelids as the priority and
+CUDA 12.6 / batch 8 / eight native threads as the tested performance settings.
+The comparison above remains evidence from one deliberately selected sample,
+not a recording-wide accuracy claim.
+
+### Applying another cutoff to complete archived exports
+
+`refit_pupil.py` at the repository root processes complete pupil bundles or an
+entire exported cohort using their saved keypoints. It shares the tested
+default-path fitter with `benchmarks/refit_pupil.py`; the latter remains a
+60-frame comparison tool. Both preserve the original neural predictions.
+
+```bash
+uv run --locked python refit_pupil.py \
+  --input-folder /path/to/original_exports \
+  --output-folder /path/to/derived_exports_cutoff_04 \
+  --pupil-keypoint-cutoff 0.4
+```
+
+The output root must be new and disjoint from the input. Derived bundles
+preserve every array and row except for recomputed ellipse/diameter/normalized
+centre, retain failed fits, and recompute QC. A manifest marked `pupil_refit`
+records the new geometry policy, fitting software, current extractor source,
+parent hashes and complete parent inference manifest. It is kept distinct from
+a fresh model extraction. Original bundles are not overwritten; retain them
+for sensitivity analyses and audit. This also supports reanalysing a 0.3
+dataset at 0.2 or 0.4 later, since no confidence-filtered predictions are dropped.
+No original video, model download, or GPU is needed.
 
 ## Full-length pilot: one complete participant
 

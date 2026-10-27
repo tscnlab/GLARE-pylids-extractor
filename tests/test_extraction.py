@@ -112,10 +112,11 @@ class PylidsExtractionTests(unittest.TestCase):
                 extractOutput(video, output, "eye1", "eyelid")
 
             with patch("pylidsPipeline.extraction._loadPylids") as load:
-                result = extractOutput(video, output, "eye1", "eyelid")
+                result = extractOutput(video, output, "eye1", "eyelid", pupilKeypointCutoff=.2)
 
             load.assert_not_called()
             self.assertTrue(result["reused"])
+            self.assertNotIn("pupil_fit", result["extraction_config"])
 
     def test_tampered_npz_is_not_reused(self):
         """Changing an NPZ after export prevents silent bundle reuse."""

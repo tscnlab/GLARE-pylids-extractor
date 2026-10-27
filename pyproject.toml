@@ -27,7 +27,7 @@ dependencies = [
 include = ["pylidsPipeline*"]
 
 [tool.setuptools]
-py-modules = ["extract_pylids"]
+py-modules = ["extract_pylids", "refit_pupil"]
 
 [tool.uv]
 required-version = ">=0.12.20,<0.13"

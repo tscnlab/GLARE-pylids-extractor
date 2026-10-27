@@ -49,6 +49,7 @@ class BenchmarkTests(unittest.TestCase):
             video_inference=lambda *args: None,
         )
         self.implementation = SimpleNamespace(
+            fit_pupil=Mock(),
             deeplabcut=SimpleNamespace(analyze_videos=self.analyzeVideos),
             dlc_estimate_kpts=self.keypoints,
         )

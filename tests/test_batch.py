@@ -73,6 +73,7 @@ class BatchExtractionTests(unittest.TestCase):
                 all(call["sourceVideoSha256"] is None for call in calls)
             )
             self.assertEqual(len(results), 4)
+            self.assertTrue(all(call["pupilKeypointCutoff"] == 0.3 for call in calls))
 
     def test_full_run_hashes_each_eye_once_for_both_features(self):
         """A full run shares one source hash per eye across both features."""

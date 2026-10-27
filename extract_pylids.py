@@ -10,6 +10,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from pylidsPipeline.batch import extractDataFolders
+from pylidsPipeline.pupil import defaultPupilKeypointCutoff
 
 
 def buildParser():
@@ -58,6 +59,10 @@ def buildParser():
     )
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument(
+        "--pupil-keypoint-cutoff", type=float, default=defaultPupilKeypointCutoff,
+        help="Pupil keypoints must exceed this confidence to enter ellipse fitting (default: 0.3).",
+    )
+    parser.add_argument(
         "--test-duration-frames",
         type=int,
         help="Frames to analyze from the test start; default: all remaining frames.",
@@ -96,6 +101,7 @@ def main(arguments=None):
         overwrite=args.overwrite,
         progress=not args.no_progress,
         requireRelease=args.require_release,
+        pupilKeypointCutoff=args.pupil_keypoint_cutoff,
     )
     print(json.dumps({"exports": results}, indent=2))
     return results

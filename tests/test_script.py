@@ -28,6 +28,8 @@ class ScriptTests(unittest.TestCase):
                         str(root / "exports"),
                         "--features",
                         "pupil",
+                        "--pupil-keypoint-cutoff",
+                        "0.2",
                         "--test-duration-frames",
                         "300",
                         "--test-start-frame",
@@ -41,6 +43,7 @@ class ScriptTests(unittest.TestCase):
             options = extract.call_args.kwargs
             self.assertEqual(options["dataFolders"], [first, second])
             self.assertEqual(options["features"], ["pupil"])
+            self.assertEqual(options["pupilKeypointCutoff"], 0.2)
             self.assertEqual(options["testDurationFrames"], 300)
             self.assertEqual(options["testStartFrame"], 120)
             self.assertTrue(options["overwrite"])

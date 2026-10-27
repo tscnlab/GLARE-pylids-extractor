@@ -337,6 +337,7 @@ def matchingExport(outputFolder, inputIdentity, extractionConfig, extractorVersi
     try:
         matches = (
             manifest.get("export_schema_version") == exportSchemaVersion
+            and manifest.get("operation", "extraction") == "extraction"
             and manifest.get("extractor_version") == extractorVersion
             and manifest.get("input_video_identity") == inputIdentity
             and manifest.get("extraction_config") == extractionConfig

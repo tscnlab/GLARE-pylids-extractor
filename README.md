@@ -140,6 +140,70 @@ uv run --locked python extract_pylids.py --data-folder "/path/to/raw/300" --outp
 
 The pinned models are `pytorch-eyelid-v1` and `pytorch-pupil-v1`.
 
+## Pupil fitting cutoff and later reanalysis
+
+Pupil ellipse fitting now includes keypoints whose DLC confidence is **strictly
+greater than 0.3**, with at least six eligible points required. This replaces
+the pinned Pylids default of 0.4. Eyelid fitting is unchanged. Override the pupil
+cutoff explicitly when extracting:
+
+```bash
+uv run --locked python extract_pylids.py \
+  --data-folder /path/to/raw/300 --output-folder /path/to/pylids_exports \
+  --pupil-keypoint-cutoff 0.4
+```
+
+The effective policy is recorded in
+`manifest.json` → `extraction_config.pupil_fit`, including the cutoff, strict
+comparison, six-point minimum and non-RANSAC ellipse method. Pupil manifests
+also record fitting dependency versions and SciPy distribution metadata.
+Different cutoffs cannot silently reuse the same pupil bundle; changing only
+this option does not alter eyelid settings. The cutoff controls which **individual
+keypoints enter the fit**. It does not change the exported mean confidence or
+the separate QC low-confidence warning threshold.
+
+**Existing full exports can be refitted without videos, models, or a GPU.** Each
+NPZ retains all 16 pupil keypoint coordinates and confidence scores for every
+frame, including failed or rejected fits. To derive another cutoff for an
+entire exported cohort:
+
+```bash
+uv run --locked python refit_pupil.py \
+  --input-folder /path/to/original_exports \
+  --output-folder /path/to/refitted_exports_cutoff_02 \
+  --pupil-keypoint-cutoff 0.2
+```
+
+The input may instead be a single `300/eye1/pupil` bundle. Cohort refitting
+preserves the input's relative participant/eye/pupil layout and processes
+**every saved row**, without the diagnostic gallery's 60-frame limit. It writes
+only pupil bundles. Original exports and eyelid bundles remain untouched. The
+output root must be new and must not overlap the input tree; there is no
+in-place overwrite option. Use separate output roots for sensitivity analyses.
+
+Only `ellipse`, `diameter` and `norm_pos` are recomputed. Keypoints, both
+confidence arrays, eye IDs and any timestamp arrays keep their original values
+and order. Eye0 coordinates remain in the already-rotated analysis frame;
+refitting does not rotate data or reinterpret source frame indices. Failed
+fits remain explicit zero geometry. QC is recomputed, and the new manifest
+records `operation: pupil_refit`, the new cutoff and software/source provenance,
+parent NPZ/QC/manifest hashes, and the complete original parent manifest. It
+cannot be silently reused as a fresh model extraction. Keep all three files
+with each original and derived dataset; `--require-release` is available for
+final refits from a clean, version-tagged checkout.
+
+The review-gallery tools also read the saved fitting cutoff from the manifest
+(older exports use the historical 0.4 default), so new 0.3 exports can be
+inspected and compared without labelling their geometry as a 0.4 baseline.
+
+Refitting changes geometry from the **same predictions**. Different model
+weights or image preprocessing require inference again, and a lower cutoff
+cannot reconstruct a pupil boundary that the model did not predict accurately.
+No dependency/model change or image rebuild is needed for this cutoff update:
+run the updated checkout through the existing SIF. For the controlled 0.4/0.3/0.2
+comparison and the local macOS SciPy-wheel workaround, see
+[the benchmark guide](docs/benchmarks.md#offline-pupil-cutoff-comparison-2026-10-27).
+
 ## Output and integrity checks
 
 Each eye/model export is a three-file bundle:

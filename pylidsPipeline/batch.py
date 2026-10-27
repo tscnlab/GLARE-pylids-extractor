@@ -11,6 +11,7 @@ from pylidsPipeline.provenance import (
     getExtractorProvenance,
     requireReleasedCheckout,
 )
+from pylidsPipeline.pupil import defaultPupilKeypointCutoff, validatePupilCutoff
 
 
 featureOrder = ("eyelid", "pupil")
@@ -38,6 +39,7 @@ def extractDataFolders(
     overwrite=False,
     progress=True,
     requireRelease=False,
+    pupilKeypointCutoff=defaultPupilKeypointCutoff,
 ):
     """Extract requested Pylids features from one or more participant folders.
 
@@ -47,6 +49,7 @@ def extractDataFolders(
     one result dictionary per participant, eye, and feature.
     """
     features = _normalizeFeatures(features)
+    pupilKeypointCutoff = validatePupilCutoff(pupilKeypointCutoff)
     if batchSize < 1:
         raise ValueError("batchSize must be at least one")
     if not isinstance(testStartFrame, int) or testStartFrame < 0:
@@ -133,6 +136,7 @@ def extractDataFolders(
                 overwrite=overwrite,
                 sourceVideoSha256=sourceHash,
                 extractorProvenance=extractorProvenance,
+                pupilKeypointCutoff=pupilKeypointCutoff,
             )
 
             results.append(

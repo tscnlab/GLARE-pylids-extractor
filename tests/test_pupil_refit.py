@@ -115,6 +115,22 @@ class PupilRefitTests(unittest.TestCase):
             self.assertTrue(all(s["maximum_sample_diameter_px"] is None for s in result["summary"]))
             self.assertIn("no fits", (args.output/"index.html").read_text())
 
+    def testNewPointThreeBundleUsesRecordedBaseline(self):
+        """A .3 export remains comparable when its .4 replay deliberately has no fit."""
+        with tempfile.TemporaryDirectory() as directory:
+            args, data, review = self.fixture(Path(directory))
+            data["dlc_confidence"][0] = .35
+            np.savez(args.bundle/"dlc_annotation.npz", **data)
+            manifest = {"model_id": "pytorch-pupil-v1", "extraction_config": {
+                "pupil_fit": {"keypoint_confidence_cutoff": .3}}}
+            (args.bundle/"manifest.json").write_text(json.dumps(manifest))
+            review["extraction_manifest"] = manifest
+            review["npz_sha256"] = sha256File(args.bundle/"dlc_annotation.npz")
+            (args.review/"review.json").write_text(json.dumps(review))
+            result = run(args)
+            self.assertEqual(result["baseline_cutoff"], .3)
+            self.assertEqual([s["positive_fits"] for s in result["summary"]], [0, 1, 1])
+
 
 if __name__ == "__main__":
     unittest.main()
