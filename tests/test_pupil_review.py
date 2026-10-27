@@ -3,6 +3,7 @@
 from pathlib import Path
 import json
 import shutil
+import subprocess
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -62,8 +63,8 @@ class PupilReviewTests(unittest.TestCase):
         np.testing.assert_allclose(points[:2], [[10., 24.], [8., 20.]])
 
     @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg is required for diagnostic clips")
-    def testSequentialFramesMatchSavedIndices(self):
-        """Raw halves of selected PNGs equal the corresponding decoded source frames."""
+    def testSequentialFramesMatchSavedIndicesWithIrregularTimestamps(self):
+        """Irregular source timing cannot change the sampled frames or clip row alignment."""
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             video = root / "test.avi"
@@ -73,6 +74,13 @@ class PupilReviewTests(unittest.TestCase):
             for index in range(12):
                 writer.write(np.full((24, 40, 3), index * 18, dtype=np.uint8))
             writer.release()
+            irregularVideo = root / "irregular.mp4"
+            subprocess.run([
+                "ffmpeg", "-hide_banner", "-loglevel", "error", "-i", str(video),
+                "-vf", "setpts=if(lt(N\\,6)\\,N/(10*TB)\\,(N+6)/(10*TB))",
+                "-fps_mode", "vfr", "-c:v", "mjpeg", "-q:v", "2", str(irregularVideo),
+            ], check=True)
+            video = irregularVideo
             reference = []
             capture = cv2.VideoCapture(str(video))
             while True:

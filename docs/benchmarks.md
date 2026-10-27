@@ -181,7 +181,7 @@ export RAW_ROOT=/path/to/raw-pupillometry
 uv run --locked python benchmarks/inspect_pupil.py \
   --video "$RAW_ROOT/300/000/eye1.mp4" \
   --bundle exports/pilot-1147073/trial/exports/300/eye1/pupil \
-  --output exports/pilot-1147073/eye1-review-20261026 \
+  --output exports/pilot-1147073/eye1-review-20261027 \
   --seed 20261022 --cutoff 0.4 --bins 10 \
   --context-frames 120 --playback-fps 30
 ```
@@ -206,14 +206,70 @@ provenance, and artifact hashes. Review images/videos stay in ignored
 `exports/`; they are not committed. No extraction thresholds or production
 geometry are changed by this diagnostic.
 
-The local attempt stopped when the network volume disconnected during source
-verification (`Device not configured` / `Socket is not connected`). No source
-images, contact sheets or review clips have been generated or visually assessed
-yet. The saved NPZ supports a deterministic plan of 60 frames and six clip
-centres (4,844; 40,484; 213,420; 347,671; 348,839; 64,633), recorded locally in
-`exports/pilot-1147073/pupil-review-plan.json`. Reconnect the raw-data volume
-or use a local copy of the identical source video, then run the command above.
-Keep the production cutoff unchanged until that visual review is complete.
+### Completed eye1 visual review: 2026-10-27
+
+After reconnecting the raw-data volume, the review completed in
+`exports/pilot-1147073/eye1-review-20261027/`. Open `index.html` for five contact
+sheets covering all 60 sampled frames, six context clips, and their filmstrips.
+The original video was temporarily copied to local disk to avoid repeated
+network reads, then its full SHA-256 was verified against the original extraction
+manifest before decoding. The temporary complete copy was removed automatically.
+The 79 generated artifacts passed hash checks; all six clips contain exactly
+241 source frames at the requested 30-fps inspection playback rate. The audit
+is recorded in `exports/pilot-1147073/eye1-review-audit.json`.
+
+The source is MJPEG with irregular presentation timestamps: 356,579 frames over
+3,259.031189 seconds, averaging approximately 109.413 fps. The container time
+base is 1/65535; its reported `r_frame_rate=65535/1` is not a physical camera
+capture rate. Do not convert frame indices to seconds using a fixed 120 fps.
+Random OpenCV frame seeking produced different images from sequential decoding
+in all 18 checked early examples, despite reporting the requested frame index.
+The final review uses sequential decoding; all 18 sequential prefix images
+matched its final PNGs exactly. Discard the separate experimental directory
+`eye1-unreliable-random-seek-preview/` for scientific interpretation. Source
+stream metadata and the comparison are saved in `eye1-video-stream.json` and
+`pupil-seek-check.json` under the pilot directory. The regression test now
+checks sampled-frame and clip alignment on a video with irregular timestamps.
+
+Visual inspection of the 60-frame sample and all six context filmstrips shows
+three distinct situations:
+
+| Situation | Example source frames | Interpretation |
+| --- | --- | --- |
+| Clear pupil with a reasonable saved outline | 4,844; 43,047; 159,964; 348,839 | Good fits still occur late in the recording. The sampled eye1 views do not show a sustained loss of camera framing. |
+| Closed or heavily occluded eye without a fit | 23,668; 42,483; 119,154; 213,420; 289,674 | A missing pupil measurement is appropriate here; increasing fit coverage is not itself a quality improvement. |
+| Visible pupil rejected by the confidence gate | 25,048; 143,081; 165,373 | Some discarded points appear near the visible pupil boundary. These are candidates for a controlled offline refit, not proof that a lower cutoff is accurate. |
+| Accepted ellipse extrapolated from a limited keypoint arc | 31,078; 64,633; 108,349; 149,190; 349,007 | Six or seven confident points can still produce a very poor ellipse. Positive axes and a finite centre do not establish measurement validity. |
+
+Around frame 64,633, the saved diameter is **3,111.65 pixels**, compared with
+54.07 at frame 64,513 and 55.32 at frame 64,693. The pupil remains visible
+while the fit changes drastically; the accepted points at the outlier lie
+mostly on a small lower arc. The filmstrip is `context-064633.png`. Other
+contexts show failures through eyelid closure and after reopening, followed by
+good fits again. This supports both genuine visibility-related gaps and
+confidence/geometry failures; it does not reduce the problem to camera motion
+or a single overly strict cutoff.
+
+Across the complete saved eye1 output, 46.71% of frames have only zero to two
+keypoints above 0.4, 9.70% have three to five, and 43.59% have six or more.
+These are confidence counts, not percentages of closed eyes or accurate
+measurements. The visual sample is deliberately stratified and includes each
+bin's worst diameter; do not infer cohort error rates, blink prevalence, or
+accuracy from its category proportions. No manual reference contours or
+quantitative accuracy scores have yet been established.
+
+**Next step:** retain the extraction settings and the production cutoff of
+0.4 while running a small offline comparison of 0.4, 0.3 and 0.2 on the saved
+keypoints. Use the reviewed frames, manually checked pupil boundaries for the
+visible-pupil cases, and closed-eye negative controls. Check centre/diameter
+accuracy, newly accepted bad fits, and unstable geometry rather than just
+counting nonzero fits. No GPU inference or image rebuild is needed for that
+experiment. Assess geometry/occlusion quality flags alongside the cutoff;
+simple image-bound checks will catch the most extreme outliers but cannot
+validate every plausible-sized ellipse. Preserve every raw row and report
+quality masks separately. Validate the selected measurement policy on another
+participant before cohort production. CUDA 12.6, batch 8, and eight threads
+remain the tested performance settings.
 
 ## Full-length pilot: one complete participant
 
