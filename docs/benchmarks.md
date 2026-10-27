@@ -271,6 +271,105 @@ quality masks separately. Validate the selected measurement policy on another
 participant before cohort production. CUDA 12.6, batch 8, and eight threads
 remain the tested performance settings.
 
+### Offline pupil-cutoff comparison: 2026-10-27
+
+Eyelid extraction is the user's production priority. This small pupil experiment
+reuses the completed eye1 review and does not alter eyelid settings or any
+production fitter. It compares **per-keypoint ellipse-fitting cutoffs**, not a
+threshold applied to the exported mean frame confidence. The original confidence
+scores are unchanged.
+
+`benchmarks/refit_pupil.py` replays the pinned Pylids default least-squares
+`EllipseModel` path with six required points, strict `confidence > cutoff`,
+and RANSAC disabled. It verifies the NPZ and every lossless raw review image,
+then requires the 0.4 replay to reproduce the saved geometry before comparing
+0.3 and 0.2 on exactly the same 60 frames. The largest absolute baseline-field
+difference was `2.13163e-11`. No GPU, model inference, video seeking, resampling,
+or changes to the original export bundles were involved.
+
+The comparison gallery is
+`exports/pilot-1147073/eye1-pupil-cutoffs/index.html`. Each row shows raw pixels,
+0.4, 0.3 and 0.2 at the same scale. It highlights six visible-boundary reference
+frames, with expandable closed-eye controls and all ten comparison sheets.
+`comparison.csv` contains the per-frame geometry and reference measurements;
+`comparison.json` records settings, versions, hashes, baseline parity and
+annotations.
+
+| Cutoff | Positive fits in the fixed sample | Six visible reference cases fitted | Seven closed-eye controls fitted | Largest sample diameter |
+| --- | ---: | ---: | ---: | ---: |
+| 0.4 | 30 / 60 | 3 / 6 | 0 / 7 | 3,111.65 px |
+| 0.3 | 45 / 60 | 6 / 6 | 0 / 7 | 71.98 px |
+| 0.2 | 52 / 60 | 6 / 6 | 0 / 7 | 76.17 px |
+
+All ten baseline frames selected as their bin's largest pupil diameter had
+diameters above 100 pixels at 0.4; none exceeded 100 at either lower cutoff.
+This is a descriptive check on deliberately selected extremes, not a proposed
+100-pixel production rejection rule or a recording-wide outlier rate. At frame
+64,633, the 3,111.65-pixel fit becomes 49.72 at 0.3 and 48.96 at 0.2, with
+visually much more plausible outlines. Frames 25,048, 143,081 and 165,373 gain
+fits at both lower cutoffs while the seven fully closed controls remain
+unfitted.
+
+**0.3 is the preferred next-pilot candidate.** The additional seven fits at
+0.2 include questionable measurements during partial closure: frame 440 gains
+a 76.17-pixel ellipse extending into the eyelid, while frame 352,955 gains a
+16.93-pixel ellipse on a small interior region. Some 0.3 additions also remain
+wrong, such as the 19.72-pixel fit at frame 55,061. Lowering the cutoff improves
+some misses and weakly constrained ellipses; it does not eliminate model errors
+or make measurements during occlusion dependable. There are also individual
+cases where 0.2 looks better than 0.3, so the recommendation is provisional.
+
+The versioned input `benchmarks/references/pilot-1147073-eye1.json` contains
+approximate visual annotations made by the assistant from enlarged raw pixels,
+before viewing the three-cutoff comparisons. These are exploratory references,
+**not independent human ground truth**. Frames 4,844, 159,964 and 348,839 have
+approximate full contours; the other three visible cases have only lateral and
+lower visible arcs, for which full-centre/diameter errors are not reported.
+Estimated boundary placement uncertainty is approximately three pixels. On the
+three shared full-reference cases, median visible-boundary errors are 1.18,
+1.14 and 1.14 pixels at 0.4/0.3/0.2. Differences this small do not establish an
+accuracy advantage. Reference-fit counts differ across cutoffs; do not compare
+an aggregate over three surviving references with an aggregate over all six
+as though they were matched accuracy scores.
+
+The complete eye1 recording has 155,449 / 186,464 / 208,000 frames with six
+eligible keypoints at 0.4 / 0.3 / 0.2, respectively. The latter two are
+**eligibility counts**, not a full-recording refit or accuracy result. The
+sample's baseline stratification and selected extremes also prevent its
+30/45/52 fit counts from estimating recording-wide performance.
+
+Reproduce the comparison using the existing verified review (choose a new or
+empty output directory):
+
+```bash
+.venv/bin/python benchmarks/refit_pupil.py \
+  --bundle exports/pilot-1147073/trial/exports/300/eye1/pupil \
+  --review exports/pilot-1147073/eye1-review-20261027 \
+  --annotations benchmarks/references/pilot-1147073-eye1.json \
+  --cutoffs 0.4 0.3 0.2 \
+  --output exports/pilot-1147073/eye1-pupil-cutoffs
+```
+
+The local macOS SciPy 1.15.3 wheel targeting macOS 14 failed to import because
+of the [upstream Mach-O/PROPACK issue](https://github.com/scipy/scipy/issues/25635).
+Installing the macOS 12 ARM wheel of **the same locked SciPy version** restored
+imports and passed the baseline replay check. The Linux image and dependency
+versions were unchanged. The alternate wheel and its SHA-256 are already in
+`uv.lock`; its distribution metadata is recorded in `comparison.json`. On an
+affected Mac, apply this after the normal locked environment sync and run the
+script directly, without a subsequent sync replacing the local wheel:
+
+```bash
+uv pip install --python .venv/bin/python --no-deps --reinstall \
+  'https://files.pythonhosted.org/packages/a0/6e/0c3bf90fae0e910c274db43304ebe25a6b391327f3f10b5dcc638c090795/scipy-1.15.3-cp310-cp310-macosx_12_0_arm64.whl#sha256=ad3432cb0f9ed87477a8d97f03b763fd1d57709f1bbde3c9369b1dff5503b253'
+```
+
+The production pupil cutoff remains 0.4 pending review of this comparison and a
+check on another participant. Preserve raw keypoints and original row alignment
+when adopting any pupil refitting policy. Continue production preparation with
+eyelids as the priority and CUDA 12.6 / batch 8 / eight native threads as the
+tested performance settings.
+
 ## Full-length pilot: one complete participant
 
 Start with one complete participant before multiplying the unmeasured

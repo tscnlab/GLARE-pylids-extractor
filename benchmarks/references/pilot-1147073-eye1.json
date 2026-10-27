@@ -1,0 +1,263 @@
+{
+  "source_sha256": "67039b5bfe65f7d6b4aac3e3fd5319865bcfd61774c96ca30fdaa24c16d83cf5",
+  "review_json_sha256": "14e3e4b43161cad817cfbb573c218cc3adfc4d549cce14325a4426a796bf8d84",
+  "annotator": "Assistant visual assessment of enlarged raw review pixels, without cutoff comparison overlays",
+  "method": "Approximate boundary points placed by visual inspection on a coordinate-grid atlas. Full contours only for three clear controls; lateral/lower visible boundary points for low-confidence candidates. Seven clearly closed-eye frames are negative controls. These are exploratory references, not independent human ground truth.",
+  "coordinate_system": "Original 320x240 source pixels, x right and y down; zero-based source frame indices",
+  "estimated_boundary_uncertainty_px": 3,
+  "frames": [
+    {
+      "frame": 4844,
+      "visibility": "visible",
+      "full_boundary": true,
+      "boundary_points": [
+        [
+          121,
+          95
+        ],
+        [
+          127,
+          119
+        ],
+        [
+          152,
+          132
+        ],
+        [
+          176,
+          120
+        ],
+        [
+          184,
+          98
+        ],
+        [
+          175,
+          76
+        ],
+        [
+          151,
+          65
+        ],
+        [
+          130,
+          74
+        ]
+      ],
+      "note": "Approximate full outline"
+    },
+    {
+      "frame": 25048,
+      "visibility": "visible",
+      "full_boundary": false,
+      "boundary_points": [
+        [
+          123,
+          99
+        ],
+        [
+          132,
+          122
+        ],
+        [
+          153,
+          132
+        ],
+        [
+          173,
+          122
+        ],
+        [
+          182,
+          100
+        ]
+      ],
+      "note": "Only visible lower/lateral arc; hidden boundary and full diameter not scored"
+    },
+    {
+      "frame": 143081,
+      "visibility": "visible",
+      "full_boundary": false,
+      "boundary_points": [
+        [
+          127,
+          99
+        ],
+        [
+          135,
+          124
+        ],
+        [
+          156,
+          136
+        ],
+        [
+          178,
+          122
+        ],
+        [
+          184,
+          99
+        ]
+      ],
+      "note": "Only visible lower/lateral arc; hidden boundary and full diameter not scored"
+    },
+    {
+      "frame": 165373,
+      "visibility": "visible",
+      "full_boundary": false,
+      "boundary_points": [
+        [
+          126,
+          98
+        ],
+        [
+          134,
+          122
+        ],
+        [
+          156,
+          134
+        ],
+        [
+          176,
+          121
+        ],
+        [
+          184,
+          98
+        ]
+      ],
+      "note": "Only visible lower/lateral arc; hidden boundary and full diameter not scored"
+    },
+    {
+      "frame": 159964,
+      "visibility": "visible",
+      "full_boundary": true,
+      "boundary_points": [
+        [
+          128,
+          96
+        ],
+        [
+          135,
+          119
+        ],
+        [
+          155,
+          131
+        ],
+        [
+          174,
+          119
+        ],
+        [
+          181,
+          96
+        ],
+        [
+          175,
+          76
+        ],
+        [
+          155,
+          69
+        ],
+        [
+          137,
+          76
+        ]
+      ],
+      "note": "Approximate full outline"
+    },
+    {
+      "frame": 348839,
+      "visibility": "visible",
+      "full_boundary": true,
+      "boundary_points": [
+        [
+          132,
+          96
+        ],
+        [
+          139,
+          116
+        ],
+        [
+          155,
+          123
+        ],
+        [
+          173,
+          116
+        ],
+        [
+          182,
+          94
+        ],
+        [
+          174,
+          78
+        ],
+        [
+          156,
+          70
+        ],
+        [
+          139,
+          78
+        ]
+      ],
+      "note": "Approximate full outline"
+    },
+    {
+      "frame": 23668,
+      "visibility": "closed",
+      "full_boundary": false,
+      "boundary_points": [],
+      "note": "Closed-eye negative control; pupil boundary not visible"
+    },
+    {
+      "frame": 42483,
+      "visibility": "closed",
+      "full_boundary": false,
+      "boundary_points": [],
+      "note": "Closed-eye negative control; pupil boundary not visible"
+    },
+    {
+      "frame": 119154,
+      "visibility": "closed",
+      "full_boundary": false,
+      "boundary_points": [],
+      "note": "Closed-eye negative control; pupil boundary not visible"
+    },
+    {
+      "frame": 213420,
+      "visibility": "closed",
+      "full_boundary": false,
+      "boundary_points": [],
+      "note": "Closed-eye negative control; pupil boundary not visible"
+    },
+    {
+      "frame": 221973,
+      "visibility": "closed",
+      "full_boundary": false,
+      "boundary_points": [],
+      "note": "Closed-eye negative control; pupil boundary not visible"
+    },
+    {
+      "frame": 254267,
+      "visibility": "closed",
+      "full_boundary": false,
+      "boundary_points": [],
+      "note": "Closed-eye negative control; pupil boundary not visible"
+    },
+    {
+      "frame": 289674,
+      "visibility": "closed",
+      "full_boundary": false,
+      "boundary_points": [],
+      "note": "Closed-eye negative control; pupil boundary not visible"
+    }
+  ]
+}
