@@ -1,15 +1,219 @@
 # Pylids cluster optimization: investigation and first benchmarks
 
-Status: smoke, batch confirmation, and four-participant scaling tests passed.
+Status: short-run tests and one full-length participant pilot passed execution audits.
 The rebuilt CUDA 12.6 image resolves the original driver incompatibility.
 GPU extraction was 2.34 times faster in the 60-frame smoke test. Batch 8 was
 fastest in the 600-frame screen and repeated 2,000-frame tests. Four workers
 on four GPUs achieved 3.94× scaling on identical short segments. Retain
-batch 8 and eight native threads per worker; full-length RAM/I/O validation
-remains before declaring the four-worker configuration production-ready. The timestamp and
+batch 8 and eight native threads per worker. The full pilot used 19.1 GiB
+Python RAM and exposed substantially lower pupil-fit coverage than the short
+tests. The node's reported 250-GiB allocation capacity can accommodate four
+32-GiB worker budgets; full-length concurrency and measurement QC must be resolved before
+declaring four full-length workers production-ready. The timestamp and
 Py-Feat repositories provide the pattern: compatibility check, small screen,
 repeat the winner, then test independent participant workers. Their winning
 settings are not evidence for Pylids.
+
+## Full-length results: job 1147073
+
+Participant 300 completed both models on both complete eye videos on gpu-1,
+batch 8, eight native threads, seed `20261022`, source commit
+`3455328406e30254b44e5b6d38f8a3efd8a6f6cb`, lockfile SHA-256
+`c6c78869cb0f527bfeb432c7bd84e60a2e29247e50f9a3d9582e4e75d9a2d2ce`,
+and SIF SHA-256
+`51b8084f1dccba32f8a6be8343a51ba478cdb93b353b277ff892981e9c63dd76`.
+All four runners verified CUDA device 0 and batch 8. No clipping bounds were
+set. Eye0 covered all 379,123 source frames and eye1 all 356,579, for 735,702
+eye frames with both models included in the elapsed time.
+
+| Measurement | Full-length participant 300 |
+| --- | ---: |
+| Extraction wall time | 13,715.55 s (3 h 48 min 36 s) |
+| Timed `srun` wall time | 3 h 48 min 56 s |
+| Throughput, both models included | 53.640 eye frames/s |
+| Peak Python RSS | 19.109 GiB |
+| PyTorch peak allocated/reserved GPU memory | 227.1 / 354 MiB |
+| Sampled total GPU memory peak | 495 MiB |
+| Sampled GPU 0 mean utilization | 43.01% |
+| Total NPZ output size | 2.111 GiB |
+
+The local audit rechecked NPZ/QC SHA-256 hashes, ZIP archive CRCs, frame
+coverage, and recomputed QC from every saved array. All four recomputed QC
+reports exactly matched the saved JSON. Both feature manifests for each eye
+recorded the same full-file source SHA-256: eye0
+`269bfa04694c66a5e71f09fb9b0b01253e9a33df763b1785c93b6a2f8a46377c`
+and eye1
+`67039b5bfe65f7d6b4aac3e3fd5319865bcfd61774c96ca30fdaa24c16d83cf5`.
+Eye0's prepared input had a different hash with rotation enabled; eye1's
+analysis hash equalled its raw source hash with rotation disabled. This
+confirms the expected recorded full-input paths and unchanged eye1 input.
+
+Video decoding/preprocessing/inference accounted for 86.45% of extraction
+(11,856.95 s), geometry/assembly/NPZ 8.85% (1,214.20 s), and keypoint setup/I/O
+2.95% (404.17 s). Full eye0 preparation took 195.99 s (1.43%); output
+validation/publication took 27.66 s (0.20%). Model loading was only 1.40 s
+(0.01%). Further checkpoint-loading optimization is not a meaningful target
+for these full recordings. Python used about 2.77 CPU cores on average over
+extraction; eight threads remains the tested setting.
+
+**Host RAM changes the production plan.** The full-video 19.109-GiB Python
+peak is far above the 1.57-GiB short-run peak, while GPU memory stayed the
+same. Four comparable concurrent workers could require approximately
+76.44 GiB for Python alone, before FFmpeg, container/job overhead, and
+headroom for other participants. The pilot's 32-GiB worker budget succeeded;
+it is a reasonable initial budget for comparable recordings, not a validated
+bound for the cohort. Four such budgets total 128 GiB and must fit the node's
+actual allocatable memory. The copied results contain neither Slurm MaxRSS
+accounting nor the node's host-RAM inventory. Check these before selecting
+four versus fewer full-video workers:
+
+```bash
+sacct -j 1147073 --format=JobID,State,Elapsed,MaxRSS,ReqMem,ExitCode
+scontrol show node gpu-1
+```
+
+The report records a process-lifetime RSS peak, not a memory time series or
+the exact stage responsible. Four-worker full-length scaling and aggregate
+host memory have not yet been measured. Nearly linear scaling on 2,000 frames
+does not resolve this capacity requirement.
+
+**Measurement coverage also needs review.** Every source frame is retained;
+invalid geometry is not a missing export row. The saved structural/QC status
+is `pass`, but that label does not mean all measurements are usable:
+
+| Model/eye | Valid fits | Invalid fits | Valid-fit coverage | Mean DLC confidence |
+| --- | ---: | ---: | ---: | ---: |
+| Eyelid eye0 | 339,032 | 40,091 | 89.43% | 0.3563 |
+| Eyelid eye1 | 343,286 | 13,293 | 96.27% | 0.3391 |
+| Pupil eye0 | 208,058 | 171,065 | 54.88% | 0.2830 |
+| Pupil eye1 | 155,449 | 201,130 | 43.59% | 0.2470 |
+
+Mean frame confidence was below the wrapper's 0.5 low-confidence threshold on
+82.35%/92.31% of eyelid frames and 85.96%/89.24% of pupil frames (eye0/eye1).
+Participant 300 again emitted poorly conditioned polynomial-fit warnings.
+Structurally valid geometry and confidence are not independent accuracy
+validation. Keep invalid-fit masks explicit in downstream analysis.
+
+The pupil coverage decline is visible within the full recordings themselves.
+In ten equal frame-count windows, valid-fit coverage fell from 90.06% to
+37.93% for eye0 and 78.55% to 26.21% for eye1 between the first and last
+windows. It varies between windows rather than declining monotonically.
+These values do not identify the cause; inspect representative early,
+middle, and late source frames before changing models or thresholds. Short
+tests were not representative of full-recording coverage. Short eye1 tests
+also re-encode the video whereas the full run passes the original through,
+so their numerical outputs are not a controlled same-input comparison.
+
+The window report is `exports/pilot-1147073/pupil-qc-windows.json` and can be
+reproduced from the saved NPZs with:
+
+```bash
+uv run --locked python - <<'PY'
+import json
+from pathlib import Path
+import numpy as np
+from benchmarks.benchmark_pylids import fitValidity
+
+root = Path("exports/pilot-1147073")
+report = {}
+for eye in ("eye0", "eye1"):
+    with np.load(root / "trial/exports/300" / eye / "pupil/dlc_annotation.npz",
+                 allow_pickle=True) as archive:
+        data = {key: archive[key] for key in
+                ("ellipse", "diameter", "norm_pos", "dlc_confidence")}
+    count = len(data["diameter"])
+    valid = fitValidity(data, "pupil", count)
+    edges = np.linspace(0, count, 11, dtype=int)
+    report[eye] = {
+        "first_2000_valid_count": int(valid[:2000].sum()),
+        "windows": [
+            {"start_frame": int(start), "stop_frame_exclusive": int(stop),
+             "valid_fit_percent": float(100 * valid[start:stop].mean()),
+             "mean_keypoint_confidence": float(np.mean(data["dlc_confidence"][start:stop]))}
+            for start, stop in zip(edges[:-1], edges[1:])
+        ],
+    }
+(root / "pupil-qc-windows.json").write_text(json.dumps(report, indent=2) + "\n")
+PY
+```
+
+Conclusion: full-length execution and provenance passed for participant 300.
+Keep CUDA 12.6, batch 8, and eight threads; no image rebuild or further batch
+screen is indicated. Before cohort production, establish a node-compatible
+worker/memory budget, review full-recording measurement coverage, then add
+the production queue/resume and fixed device/thread/worker provenance. Raw
+evidence is under `exports/pilot-1147073/` and `exports/slurm-1147073.out`.
+
+### Node capacity and pupil-fit investigation
+
+The subsequent `scontrol show node gpu-1` output supplied on 2026-10-26
+reports 32 CPUs and `CfgTRES` memory of 250 GiB (`RealMemory=256000`). Four
+eight-thread workers with 32-GiB budgets therefore fit the reported node
+capacity. This resolves capacity planning, but does not measure aggregate
+full-length memory or guarantee the same bound for longer recordings.
+`sacct` could not reach the accounting database; that connectivity failure
+does not invalidate the completed extraction or provide a Slurm MaxRSS value.
+
+Participant 300's eye0 camera was moved mid-trial, according to the user.
+Investigate eye1 first as the control, retaining eye0 as a separate camera
+placement issue. The pinned `pylids.fit_pupil` requires **at least six of
+16 keypoints with confidence strictly greater than 0.4**. In the full saved
+outputs, every pupil frame without positive geometry had fewer than six
+such points: 171,065 eye0 frames and 201,130 eye1 frames. There were zero
+eligible frames without positive geometry in either eye. This identifies
+the immediate rejection mechanism, without establishing whether excluded
+keypoints were accurate or the pupil was visible.
+
+Positive geometry alone also permits implausible measurements. Eye1 has five
+saved ellipses with an axis longer than the 320-pixel image width and eleven
+with a centre outside the image. Its median positive diameter is 55.56 pixels,
+but its maximum is 3,111.65 pixels. These are diagnostic flags, not validated
+acceptance criteria. Lowering the confidence cutoff must not be justified by
+coverage alone: at cutoffs 0.3 and 0.2, 186,464 and 208,000 eye1 frames would
+have six eligible points, respectively, but these counts do not measure
+accurate fits or even successful refits.
+
+Generate a local visual review from the saved full-length eye1 pupil bundle
+and the exact original video; no cluster job or model inference is needed:
+
+```bash
+export RAW_ROOT=/path/to/raw-pupillometry
+uv run --locked python benchmarks/inspect_pupil.py \
+  --video "$RAW_ROOT/300/000/eye1.mp4" \
+  --bundle exports/pilot-1147073/trial/exports/300/eye1/pupil \
+  --output exports/pilot-1147073/eye1-review-20261026 \
+  --seed 20261022 --cutoff 0.4 --bins 10 \
+  --context-frames 120 --playback-fps 30
+```
+
+The output directory must be new or empty. The script verifies the complete source
+and NPZ SHA-256 hashes against the extraction manifest, rejects rotated or
+clipped inputs, and sequentially decodes frames to avoid random-seek alignment
+ambiguity. Each of ten temporal bins contributes up to five stratified random
+examples (accepted with >=8 or 6-7 confident points; rejected with 4-5, 3, or
+0-2), plus the largest positive diameter in that bin. Empty strata are not
+silently replaced. The deliberately stratified sample does not estimate
+prevalence or accuracy.
+
+`index.html` links contact sheets, raw/overlay frame pairs, six context clips,
+and context filmstrips. Green rings mark points above the cutoff, pink crosses
+mark excluded points, and yellow outlines show saved ellipses. Clips cover up
+to 120 source frames either side of each centre, played at 30 fps for slow
+motion; frame indices, rather than playback time, identify the source rows.
+`samples.csv` and `review.json` record sampling parameters, frame indices,
+decoder-reported source times, input identities, package versions, extraction
+provenance, and artifact hashes. Review images/videos stay in ignored
+`exports/`; they are not committed. No extraction thresholds or production
+geometry are changed by this diagnostic.
+
+The local attempt stopped when the network volume disconnected during source
+verification (`Device not configured` / `Socket is not connected`). No source
+images, contact sheets or review clips have been generated or visually assessed
+yet. The saved NPZ supports a deterministic plan of 60 frames and six clip
+centres (4,844; 40,484; 213,420; 347,671; 348,839; 64,633), recorded locally in
+`exports/pilot-1147073/pupil-review-plan.json`. Reconnect the raw-data volume
+or use a local copy of the identical source video, then run the command above.
+Keep the production cutoff unchanged until that visual review is complete.
 
 ## Full-length pilot: one complete participant
 
