@@ -14,6 +14,12 @@ Py-Feat repositories provide the pattern: compatibility check, small screen,
 repeat the winner, then test independent participant workers. Their winning
 settings are not evidence for Pylids.
 
+The [production launcher](production.md) now implements the participant queue,
+verified bundle reuse, explicit CUDA/thread/seed policy and per-attempt logs.
+Its local tests do not replace the pending cluster smoke test and four-worker
+full-length concurrency validation. The selected pupil cutoff is now 0.3;
+historical benchmark results below retain their original 0.4 policy.
+
 ## Full-length results: job 1147073
 
 Participant 300 completed both models on both complete eye videos on gpu-1,

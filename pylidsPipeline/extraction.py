@@ -28,6 +28,7 @@ from pylidsPipeline.pupil import (
     configuredPupilFit, defaultPupilKeypointCutoff, pupilFitConfig,
     pupilFitSoftware, validatePupilCutoff,
 )
+from pylidsPipeline.runtime import configuredInference
 
 
 modelNames = {
@@ -78,6 +79,7 @@ def _extractionConfig(
     testDurationFrames,
     extractorProvenance,
     pupilKeypointCutoff,
+    executionConfig=None,
 ):
     """Return the complete reproducible configuration for one feature export."""
     config = {
@@ -95,6 +97,8 @@ def _extractionConfig(
     }
     if feature == "pupil":
         config["pupil_fit"] = pupilFitConfig(pupilKeypointCutoff)
+    if executionConfig is not None:
+        config["execution"] = executionConfig
     return config
 
 
@@ -112,13 +116,16 @@ def extractOutput(
     sourceVideoSha256=None,
     extractorProvenance=None,
     pupilKeypointCutoff=defaultPupilKeypointCutoff,
+    executionConfig=None,
+    executionMetadata=None,
 ):
     """Create or reuse one validated Pylids NPZ, QC, and manifest bundle.
 
     ``analysisVideo`` is the prepared model input while ``sourceVideo`` retains
     raw-data identity. Eye, feature, batch, rotation, and bounded-test inputs
     and the pupil keypoint fitting cutoff are recorded in the manifest.
-    The returned dictionary includes the NPZ
+    Optional production execution settings enter cache identity, while observed
+    GPU/runner metadata is recorded separately. The returned dictionary includes the NPZ
     path and whether the existing bundle was reused.
     """
     if feature not in modelNames:
@@ -171,6 +178,7 @@ def extractOutput(
         testDurationFrames,
         extractorProvenance,
         pupilKeypointCutoff,
+        executionConfig,
     )
     manifest = matchingExport(
         outputFolder,
@@ -207,7 +215,9 @@ def extractOutput(
     ) as temporaryDirectory:
         temporaryFolder = Path(temporaryDirectory)
         fitContext = configuredPupilFit(pupilKeypointCutoff) if feature == "pupil" else nullcontext()
-        with fitContext:
+        inferenceContext = (configuredInference(executionConfig, executionMetadata or {}, batchSize)
+                            if executionConfig is not None else nullcontext())
+        with fitContext, inferenceContext as executionEvidence:
             outputData = pylids.analyze_video(
                 eye_vid=str(analysisVideo),
                 model_name=modelNames[feature],
@@ -270,6 +280,8 @@ def extractOutput(
         }
         if feature == "pupil":
             manifest["pupil_fit_software"] = pupilFitSoftware()
+        if executionConfig is not None:
+            manifest["execution_runtime"] = executionEvidence
 
         outputFolder.mkdir(parents=True, exist_ok=True)
         (outputFolder / manifestFile).unlink(missing_ok=True)

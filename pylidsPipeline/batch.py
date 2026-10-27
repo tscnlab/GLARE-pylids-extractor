@@ -40,6 +40,8 @@ def extractDataFolders(
     progress=True,
     requireRelease=False,
     pupilKeypointCutoff=defaultPupilKeypointCutoff,
+    executionConfig=None,
+    executionMetadata=None,
 ):
     """Extract requested Pylids features from one or more participant folders.
 
@@ -47,6 +49,8 @@ def extractDataFolders(
     ``outputFolder`` receives eye/feature bundles. Prepared video clips and
     source hashes are shared across requested features. The returned list has
     one result dictionary per participant, eye, and feature.
+    Optional execution settings and observed runtime evidence are forwarded to
+    every bundle by the production worker.
     """
     features = _normalizeFeatures(features)
     pupilKeypointCutoff = validatePupilCutoff(pupilKeypointCutoff)
@@ -137,6 +141,8 @@ def extractDataFolders(
                 sourceVideoSha256=sourceHash,
                 extractorProvenance=extractorProvenance,
                 pupilKeypointCutoff=pupilKeypointCutoff,
+                executionConfig=executionConfig,
+                executionMetadata=executionMetadata,
             )
 
             results.append(

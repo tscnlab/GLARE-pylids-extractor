@@ -100,6 +100,11 @@ index can return HTML instead of ZIP files and cause `zipfile.BadZipFile`.
 
 ## Input selection
 
+For the resumable HPC queue with explicit GPU/thread controls, see
+[the production launcher guide](docs/production.md). It uses the existing SIF
+and the tested batch-8/eight-thread baseline. Start with its bounded smoke test,
+then validate four simultaneous full-length workers before the whole cohort.
+
 Each participant must contain exactly one `eye0.mp4` and one `eye1.mp4`. The
 files may be nested anywhere below the participant folder. Hidden files and
 hidden directories are ignored.
