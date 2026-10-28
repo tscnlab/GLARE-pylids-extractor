@@ -1,5 +1,72 @@
 # Pylids cluster optimization: investigation and first benchmarks
 
+## Bright-light eyelid tracking review
+
+`benchmarks/inspect_eyelids.py` compares actual original video pixels, all 32
+saved eyelid landmarks, and the saved fitted curves in separate panels. It
+does not rerun models, refit curves, alter confidence thresholds, or modify
+production exports. This distinguishes coordinate-tracking errors from
+polynomial fitting and downstream blink-detection decisions.
+The current exploratory analysis computes aperture from confidence-supported
+raw landmark pairs, not the saved polynomial curves. Curve repair alone would
+not change that analysis's event detection. The report distinguishes crossing
+within confident-point support from extrapolation outside it.
+
+```bash
+export RAW_RECORDING=/path/to/raw-pupillometry/300/000
+.venv/bin/python benchmarks/inspect_eyelids.py \
+  --recording "$RAW_RECORDING" \
+  --bundles exports/pilot-1147073/trial/exports/300 \
+  --events /path/to/timing/trial_events.csv \
+  --calibration /path/to/calibration/light_source_spectral_measurements.csv \
+  --participant 300 --eyes eye1 eye0 \
+  --output exports/pilot-1147073/eyelid-bright-review-20261028
+```
+
+Use a new output directory. The recording must have the original eye videos,
+`eye*_timestamps.npy`, and `info.player.json`. Local byte-identical copies are
+supported; video hashes must match the full-length extraction manifests. The
+script also checks NPZ/QC hashes and archive CRCs, and requires one saved row
+per original video/timestamp frame. Legacy exports without manifests are not
+accepted by this diagnostic.
+
+The maximum photopic condition is identified from the six-condition source
+calibration, rather than assumed from its numeric label. Its first, middle
+and last occurrences are reviewed, plus the first lowest-light control. For
+participant 300 these are brightest-condition trials 1, 13 and 35, and dark
+trial 2. Condition 5 is approximately 9,822 photopic lux / 8,408 melanopic EDI
+lux in the supplied calibration; these are condition labels, not an estimate
+of instantaneous retinal exposure or IR camera brightness.
+
+Fixed snapshots default to -1, +1, +18 and +31 seconds relative to the pupil
+lights-on marker. Additional examples target the smallest supported paired
+landmark gap and the largest supported landmark step in the programmed
+3–33-second plateau. Narrow-gap contexts cover -150, -75, 0, +75 and +150 ms
+using actual recorded timestamps. Sampling is deterministic and deliberately
+diagnostic, so it cannot estimate population tracking accuracy or blink rates.
+
+All video access is sequential: no random seeking or fixed-FPS conversion.
+Eye0 is rotated according to its original analysis manifest. Displaying the
+rotated raw source does not reproduce compression in its prepared inference
+video; eye1's full inference input was the unchanged raw source. Keep eye0
+separate because the user reported moving its camera during the recording.
+
+Filled landmarks exceed the pinned **eyelid** fitting cutoff of 0.2; hollow
+points are still shown. This is unrelated to the pupil ellipse cutoff of 0.3.
+The reported paired-gap proxy requires three confidence-supported, nonnegative pairs and follows the
+exploratory eye-event analysis; it is not a manual closure label. Finite saved
+curves and confidence scores do not establish anatomical correctness.
+
+`index.html` contains grouped contact sheets, exact frame/time identifiers,
+whole-plateau availability summaries, and links to `samples.csv` and
+`review.json`. The latter records input/artifact hashes, timing/selection
+parameters, extraction provenance and the diagnostic's source hash. Optional
+`--annotations review-notes.json` embeds documented qualitative review notes;
+these are not independent human ground-truth contours. Video frames and the
+resulting gallery are private participant data and remain in ignored exports.
+
+## Benchmark status
+
 Status: short-run tests and one full-length participant pilot passed execution audits.
 The rebuilt CUDA 12.6 image resolves the original driver incompatibility.
 GPU extraction was 2.34 times faster in the 60-frame smoke test. Batch 8 was
@@ -16,8 +83,9 @@ settings are not evidence for Pylids.
 
 The [production launcher](production.md) now implements the participant queue,
 verified bundle reuse, explicit CUDA/thread/seed policy and per-attempt logs.
-Its local tests do not replace the pending cluster smoke test and four-worker
-full-length concurrency validation. The selected pupil cutoff is now 0.3;
+Production smoke job 1147235 passed the four-worker, 2,000-frame execution
+audit; four-worker full-length concurrency validation is still pending.
+The selected pupil cutoff is now 0.3;
 historical benchmark results below retain their original 0.4 policy.
 
 ## Full-length results: job 1147073

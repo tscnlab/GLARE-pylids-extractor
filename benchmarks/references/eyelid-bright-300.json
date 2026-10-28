@@ -1,0 +1,100 @@
+{
+  "reviewer": "Assistant visual inspection of hash-verified, sequentially decoded original frames; not independent human ground truth",
+  "summary": [
+    "Eye1's landmarks broadly distinguish the open pre-exposure/dark-control eye from the closed or nearly closed appearance in many bright-exposure samples. The model is not simply losing the entire eyelid throughout these trials.",
+    "Tracking is imperfect near closure: some upper-lid points drift onto surrounding skin, often at low confidence. Other points remain near the visible lash/lid line. This can leave too few supported pairs even when the raw image is informative.",
+    "The polynomial fitting stage adds a separate problem. Some saved finite curves cross, bend away from the lid or extrapolate out of the image, while nearby raw frames look similar. Several large excursions are outside the horizontal support of confident points; other crossings occur inside it. A finite fit is not evidence of a usable anatomical contour.",
+    "Eye1 finite-curve coverage across the complete selected 30-second plateaus is 95.0%, 94.5% and 75.7% for bright trials 1, 13 and 35, versus 99.7% for dark trial 2. These are availability figures, not accuracy estimates or proof of a direct illumination effect.",
+    "A near-closed dark-control frame also has a poor polynomial fit. Closure/occlusion and sparse confidence support are plausible contributors; these images do not isolate light intensity as the cause.",
+    "The current exploratory eye-event code already uses confidence-supported paired landmark gaps, not saved polynomial curves. Its relevant problems are landmark placement, confidence-related gaps and state/duration definitions; repairing curves alone would not change those events.",
+    "Eye0 has substantial framing changes in the later examples, with part of the open eye near or beyond the top image border. Keep this camera-movement comparison separate from the primary eye1 review; it cannot establish a light-specific tracking-model failure.",
+    "Do not use blink-threshold tuning alone to compensate for misplaced points or missing support. First label a small set of open/squint/closed sequences and repeat this review on additional participants. Compare manual states with the existing landmark-gap measure and its invalid intervals before deciding whether confidence handling, event definitions or model fine-tuning deserves priority. These images do not establish which intervention would yield the largest improvement."
+  ],
+  "cases": [
+    {
+      "eye": "eye1",
+      "frame": 70444,
+      "note": "Open-looking pre-exposure frame. The main upper/lower landmark arcs and fitted curves broadly follow the visible eye opening; exact margin/corner accuracy has not been manually measured."
+    },
+    {
+      "eye": "eye1",
+      "frame": 70640,
+      "note": "Near-closed appearance during the ramp. Most points cluster near the lash/lid line; the 6.5-pixel paired gap is a prediction-based residual, not proof of a visible opening of that size."
+    },
+    {
+      "eye": "eye1",
+      "frame": 72582,
+      "note": "Near-closed plateau frame with several upper points far above the lid at low confidence. The saved upper curve extrapolates sharply downward outside the image; its mere finiteness should not qualify it as an accurate contour."
+    },
+    {
+      "eye": "eye1",
+      "frame": 71120,
+      "note": "The lid looks near closed and many points lie near its line, but confidence support is sparse. The fitted upper contour oscillates and crosses the lower contour. Compare the two following frames, where the saved curves look much more plausible despite continued near closure. The curves cross at 55 of 93 saved x samples within their shared confident-point support."
+    },
+    {
+      "eye": "eye1",
+      "frame": 168267,
+      "note": "A near-closed frame whose saved curves rise sharply on the right. This is not an anatomical eyelid contour, although fitting returned finite arrays. Here the large excursion is beyond shared confident-point support; the sampled curves do not cross inside that support."
+    },
+    {
+      "eye": "eye1",
+      "frame": 168285,
+      "note": "The raw eye still looks near closed and many landmarks remain near the lash line, but only one paired gap is supported and the saved curves are absent. Missing geometry should not be interpreted as an open eye or absence of closure."
+    },
+    {
+      "eye": "eye1",
+      "frame": 169098,
+      "note": "Targeted large-step example: low-confidence upper points lie on surrounding skin and the saved upper curve drops steeply away from the lid. Both coordinate quality and curve stability deserve separate checks. The curves cross at 71 of 92 saved x samples inside shared confident-point support, so this is not solely an extrapolation artefact."
+    },
+    {
+      "eye": "eye1",
+      "frame": 342939,
+      "note": "Near-closed plateau frame with reasonably aligned landmark clusters and a small fitted separation. Some sampled closures are represented plausibly; an across-the-board model-failure interpretation would be too strong."
+    },
+    {
+      "eye": "eye1",
+      "frame": 343835,
+      "note": "The raw eye remains near closed, while some upper landmarks wander above it and only one paired gap passes confidence support. Both the aperture proxy and saved curves are missing; the next frame shows continued low support."
+    },
+    {
+      "eye": "eye1",
+      "frame": 78919,
+      "note": "Near-closed dark-control frame. The saved polynomial curves diverge strongly on the left, unlike the open-looking control samples. This illustrates that poor geometry is not exclusive to the highest-light condition."
+    },
+    {
+      "eye": "eye0",
+      "frame": 74286,
+      "note": "Early open-looking baseline: the landmark arcs broadly follow the visible eye opening. This is a useful comparison with later framing and closure examples."
+    },
+    {
+      "eye": "eye0",
+      "frame": 76333,
+      "note": "Near-closed appearance, sparse confidence support and a large saved-curve excursion away from the lid. The surrounding frames show that gross closure is often tracked even when curve stability is poor."
+    },
+    {
+      "eye": "eye0",
+      "frame": 82907,
+      "note": "Near-closed dark-control frame with a predicted paired gap around 13.9 pixels. The gap is not a direct manual aperture measurement; eyelashes/occluded margins and landmark definition need checking before interpreting its magnitude."
+    },
+    {
+      "eye": "eye0",
+      "frame": 178397,
+      "note": "Near-closed appearance with several landmarks displaced onto surrounding skin and only one supported pair. Neither the aperture proxy nor saved curves are available."
+    },
+    {
+      "eye": "eye0",
+      "frame": 362615,
+      "note": "The open/partly open eye is near the upper image border, with poor confidence and no supported paired aperture. Framing/camera movement is an additional confound, not evidence that bright light alone defeated the model."
+    },
+    {
+      "eye": "eye0",
+      "frame": 366170,
+      "note": "Within this short late context the eye is close to the upper border here, while its position is lower in the next sampled frame. Marked framing change and occlusion complicate any model-accuracy interpretation."
+    }
+  ],
+  "analysis_context": {
+    "R/load_eye_events.R": "31eedd53888ca643671357e0196f60aed56323cd8320f0dd3b6fe695b4fd8146",
+    "R/eye_events.R": "7856eb929a98084f0bb377945aaab06ae4a4a5d82e75b24def48552f4b002614",
+    "config.yml": "69900d4fe8d93443d0108eea5862537bba0e797d29f26217ccb8f266b28c21f0"
+  }
+}
