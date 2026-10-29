@@ -6,10 +6,11 @@ per lane, batch 8, seed `20261022`, and pupil keypoint cutoff **0.3**. Both
 eyes and both models are always included. Full videos are the default;
 `FRAMES=2000` selects a separate bounded smoke test starting at frame zero.
 
-The four-worker full-length memory budget is **provisional**, based on one
-completed full participant and four-worker short-clip scaling. The launcher
-requests 32 CPUs and 128 GiB RAM, with 32 GiB per lane. Validate aggregate
-memory and longer recordings before releasing the queue for the whole cohort.
+The four-worker full-length configuration passed job **1147298** on participants
+300–303: all 16 feature bundles retained complete frame coverage, with a total
+walltime of 4 h 04 min. Sampled concurrent process-tree RSS was approximately
+38 GiB; these samples are not Slurm MaxRSS. Retain 32 CPUs and 128 GiB RAM,
+with 32 GiB per lane, for headroom on the remaining recordings.
 This is a Linux/Slurm/Apptainer launcher; no host Python installation is needed.
 It uses host `flock`, `sha256sum`, `nvidia-smi`, and `/proc`.
 
@@ -34,6 +35,35 @@ Smoke-test source hashes intentionally have partial/not-computed scope, so
 these results cannot substitute for full exports.
 
 ## Full-length concurrency validation, then the cohort
+
+Concurrency validation is complete. The original recordings contain ten
+confirmed damaged MJPEG frames in the inspected warning windows; this is a
+source-data QC issue. See [decoder inspection](decoder-qc.md) for exact frame
+flags, limitations and reproducible review instructions. Production inference
+and the container do not need changes for this issue.
+
+For a **fresh full-cohort export**, use a new output root and the following
+command from a clean checkout on Nyx. Set the two input paths for your cluster.
+The original-volume inventory contains 24 participants; the inventory guard
+refuses to silently run a smaller cluster copy. This reruns the pilot participants
+as part of one complete export. The GPU partition reports `MaxTime=UNLIMITED`;
+request 48 hours, with an initial estimate of approximately 24–28 hours based
+on the four-participant pilot. Allow approximately 50 GiB for NPZ exports plus
+logs and metadata, and retain the checkout unchanged while the job runs.
+
+```bash
+export DATA_ROOT=/path/to/raw-pupillometry
+export CONTAINER_IMAGE="$PWD/GLARE-pylids-extractor-cu126.sif"
+unset PARTICIPANTS MAX_PARTICIPANTS
+EXPECTED_PARTICIPANTS=24 FRAMES=0 RESUME=0 \
+  WORKERS=4 THREADS=8 WORKER_MEM_GB=32 BATCH_SIZE=8 \
+  PUPIL_KEYPOINT_CUTOFF=0.3 \
+  OUTPUT_ROOT=/path/to/new-full-cohort-output \
+  sbatch --job-name=pylids-full-cohort --cpus-per-task=32 \
+    --mem=128G --time=2-00:00:00 run.sh
+```
+
+The staged validation/resume workflow below remains available for future datasets.
 
 Plan **all** participants, but schedule just the four largest input pairs for
 the first full-length attempt. Size is a scheduling heuristic, not proof of
