@@ -101,5 +101,27 @@ raise SystemExit(7 if record['gpu']=='1' else 0)
             self.assertEqual(len((root / "calls.jsonl").read_text().splitlines()), 4)
 
 
+    def test_missing_input_or_image_reports_path_before_creating_outputs(self):
+        """Early path failures must explain empty jobs without touching export folders."""
+        script = Path(__file__).resolve().parents[1] / "run.sh"
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            environment = {**os.environ, "DATA_ROOT": str(root / "missing-data"),
+                           "OUTPUT_ROOT": str(root / "out"), "CONTAINER_IMAGE": str(root / "missing.sif"),
+                           "SLURM_JOB_ID": "test", "SLURM_CPUS_PER_TASK": "32"}
+            result = subprocess.run(["bash", str(script)], cwd=root, env=environment, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn(environment["DATA_ROOT"], result.stderr)
+            self.assertIn("Input directory", result.stderr)
+            self.assertFalse((root / "out").exists())
+            (root / "missing-data").mkdir()
+            result = subprocess.run(["bash", str(script)], cwd=root, env=environment, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn(environment["CONTAINER_IMAGE"], result.stderr)
+            self.assertIn("Container image", result.stderr)
+            self.assertFalse((root / "out").exists())
+
+
+
 if __name__ == "__main__":
     unittest.main()
