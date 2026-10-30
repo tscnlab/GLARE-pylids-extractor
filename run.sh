@@ -18,8 +18,8 @@ BATCH_SIZE=8
 SEED=20261022
 PUPIL_KEYPOINT_CUTOFF=0.3
 EXPECTED_PARTICIPANTS=24
-DATA_ROOT="${DATA_ROOT:-/ptmp/lbickerstaff/GLARE-data-raw-pupil-videos}"
-OUTPUT_ROOT="${OUTPUT_ROOT:-/home/lbickerstaff/GLARE-pylids-extractor/exports/pylids_v1.0.0}"
+: "${DATA_ROOT:?Set DATA_ROOT to the participant input root}"
+: "${OUTPUT_ROOT:?Set OUTPUT_ROOT to a new publication export directory}"
 : "${SLURM_JOB_ID:?Submit with sbatch}"
 CONTAINER_IMAGE="${CONTAINER_IMAGE:-${PWD}/GLARE-pylids-extractor.sif}"
 LOG_ROOT="${PWD}/logs/pylids-${SLURM_JOB_ID}"

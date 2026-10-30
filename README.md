@@ -72,12 +72,13 @@ bound checkout through the existing image.
 From a clean committed checkout:
 
 ```bash
+DATA_ROOT=/path/to/raw/experimental/pupillometry/raw \
+OUTPUT_ROOT=/path/to/raw/experimental/pupillometry/exports/pylids_v1.0.0 \
 sbatch run.sh
 ```
 
-The cluster defaults are `DATA_ROOT=/ptmp/lbickerstaff/GLARE-data-raw-pupil-videos`
-and `OUTPUT_ROOT=/home/lbickerstaff/GLARE-pylids-extractor/exports/pylids_v1.0.0`.
-Environment overrides remain available for tests or a different installation.
+Both paths are mandatory. The runfile exits with an error if either variable
+is unset or empty; there are no default input or output paths.
 
 The runfile expects 24 participants and requests one exclusive node, four GPUs,
 32 CPUs, eight threads/32 GiB per worker, 128 GiB total and 48 hours. Batch 8,
