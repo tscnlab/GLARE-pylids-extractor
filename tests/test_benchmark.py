@@ -104,6 +104,9 @@ class BenchmarkTests(unittest.TestCase):
 
     def runTrial(self, name, batchSize=8, device="cpu", frames=2):
         """Run the full benchmark on fake models while preserving real bundle validation."""
+        for eye, count in zip(("eye0", "eye1"), self.frameCounts):
+            np.save(self.participant / (eye + "_timestamps.npy"), np.arange(count) / 120 + 1000)
+        (self.participant / "info.player.json").write_text(json.dumps({"start_time_system_s": 2000, "start_time_synced_s": 1000}))
         folder = self.root / name
         provenance = {"git_commit": "test", "source_fingerprint": "test"}
         modules = {
@@ -200,7 +203,7 @@ class BenchmarkTests(unittest.TestCase):
         bundle = candidate / "exports" / "300" / "eye0" / "pupil"
         with np.load(bundle / "dlc_annotation.npz", allow_pickle=True) as archive:
             data = {name: archive[name] for name in archive.files}
-        data["ellipse"][0]["center"][0] = 2.
+        data["ellipse_center"][0, 0] = 2.
         data["dlc_kpts_x"][0, 0] = np.nan
         np.savez(bundle / "dlc_annotation.npz", **data)
         writeJsonAtomic(buildQc(data, "pupil"), bundle / "qc.json")

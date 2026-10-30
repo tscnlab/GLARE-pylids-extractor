@@ -117,9 +117,11 @@ def run(args):
         raise ValueError("Manual references include frames outside the fixed sample")
     if args.output.exists() and (not args.output.is_dir() or any(args.output.iterdir())):
         raise ValueError("Output must be a new or empty directory")
+    from pylidsPipeline.bundle import pupilEllipses
+
     with np.load(npz, allow_pickle=True) as archive:
-        data = {key: archive[key] for key in
-                ("dlc_kpts_x", "dlc_kpts_y", "dlc_confidence", "ellipse", "diameter")}
+        data = {key: archive[key] for key in archive.files}
+    data["ellipse"] = pupilEllipses(data)
     rows, images, maximumDifference = [], [], 0.
     args.output.mkdir(parents=True, exist_ok=True)
     for sample in review["samples"]:

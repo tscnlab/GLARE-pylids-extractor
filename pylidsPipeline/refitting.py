@@ -9,7 +9,7 @@ import numpy as np
 
 from pylidsPipeline import __version__
 from pylidsPipeline.bundle import (
-    buildQc, exportSchemaVersion, manifestFile, npzFile, qcFile,
+    buildQc, publicationArrays, exportSchemaVersion, manifestFile, npzFile, qcFile,
     runtimeMetadata, sha256File, utcNow, validateNpzArchive, writeJsonAtomic,
 )
 from pylidsPipeline.provenance import getExtractorProvenance, requireReleasedCheckout
@@ -78,6 +78,9 @@ def refitPupilBundle(inputFolder, outputFolder, pupilKeypointCutoff=defaultPupil
         if progress and frame % 10000 == 0:
             print(f"Refitting {source.name}: {frame}/{frameCount} rows", file=sys.stderr, flush=True)
     data.update(ellipse=ellipses, diameter=diameters, norm_pos=positions)
+    for field in ("ellipse_center", "ellipse_axes", "ellipse_angle"):
+        data.pop(field, None)
+    data = publicationArrays(data, "pupil", parent["extraction_config"].get("test_start_frame", 0), parent.get("input_video_sha256"))
     qc = buildQc(data, "pupil")
     if qc["integrity_status"] != "pass":
         raise ValueError("Refitted pupil arrays failed integrity validation")

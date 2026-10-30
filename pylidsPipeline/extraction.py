@@ -3,6 +3,7 @@
 import importlib.metadata
 from contextlib import nullcontext
 import json
+import numpy as np
 import os
 import tempfile
 from pathlib import Path
@@ -13,7 +14,7 @@ from pylidsPipeline.bundle import (
     exportSchemaVersion,
     ffmpegVersion,
     manifestFile,
-    matchingExport,
+    publicationArrays,
     npzFile,
     qcFile,
     runtimeMetadata,
@@ -38,7 +39,7 @@ modelNames = {
 
 
 def _loadPylids():
-    """Import and return Pylids only when a non-reused export needs the model."""
+    """Import and return the pinned Pylids implementation for a fresh export."""
     import pylids
 
     return pylids
@@ -112,21 +113,21 @@ def extractOutput(
     testStartFrame=0,
     testDurationFrames=None,
     batchSize=8,
-    overwrite=False,
     sourceVideoSha256=None,
     extractorProvenance=None,
     pupilKeypointCutoff=defaultPupilKeypointCutoff,
     executionConfig=None,
     executionMetadata=None,
+    eyeTiming=None,
+    randomSeed=None,
 ):
-    """Create or reuse one validated Pylids NPZ, QC, and manifest bundle.
+    """Create one validated Pylids NPZ, QC, and manifest bundle.
 
     ``analysisVideo`` is the prepared model input while ``sourceVideo`` retains
     raw-data identity. Eye, feature, batch, rotation, and bounded-test inputs
     and the pupil keypoint fitting cutoff are recorded in the manifest.
     Optional production execution settings enter cache identity, while observed
-    GPU/runner metadata is recorded separately. The returned dictionary includes the NPZ
-    path and whether the existing bundle was reused.
+    GPU/runner metadata is recorded separately. Return the completed manifest and NPZ path.
     """
     if feature not in modelNames:
         raise ValueError(f"Unknown Pylids feature: {feature}")
@@ -180,25 +181,14 @@ def extractOutput(
         pupilKeypointCutoff,
         executionConfig,
     )
-    manifest = matchingExport(
-        outputFolder,
-        inputIdentity,
-        extractionConfig,
-        __version__,
-    )
     outputFile = outputFolder / npzFile
-    if manifest and not overwrite:
-        result = manifest.copy()
-        result.update({"output": str(outputFile), "reused": True})
-        return result
+    if any((outputFolder / name).exists() for name in (npzFile, qcFile, manifestFile)):
+        raise FileExistsError(f"Export already exists: {outputFolder}. Use a new output folder.")
 
-    bundlePaths = [outputFolder / name for name in (npzFile, qcFile, manifestFile)]
-    if not overwrite and any(path.exists() for path in bundlePaths):
-        raise FileExistsError(
-            f"Output exists but is incomplete or does not match this extraction: "
-            f"{outputFolder}. Use overwrite=True to replace it."
-        )
+    from pylidsPipeline.source_qc import terminalEditListSources
 
+    extractionConfig["random_seed"] = randomSeed
+    extractionConfig["recover_terminal_edit_list"] = sourceVideoSha256 in terminalEditListSources
     sourceMetadata = videoMetadata(sourceVideo)
     analysisMetadata = videoMetadata(analysisVideo)
     analysisHash = (
@@ -238,13 +228,24 @@ def extractOutput(
         validateNpzArchive(temporaryNpz)
 
         qc = buildQc(outputData, feature)
+        if eyeTiming is not None and qc["frame_count"] != eyeTiming["selected_sample_count"]:
+            raise RuntimeError("Prediction rows do not match the original eye timestamp samples; no bundle published")
+        if qc["frame_count"] != analysisMetadata["frame_count"]:
+            raise RuntimeError("Prediction rows do not match analysis video frame count; no bundle published")
         if qc["integrity_status"] != "pass":
             problems = "; ".join(qc["integrity_problems"])
             raise RuntimeError(f"Pylids produced an invalid export: {problems}")
+        outputData = publicationArrays(outputData, feature, testStartFrame, sourceVideoSha256)
+        np.savez(temporaryNpz, **outputData)
+        validateNpzArchive(temporaryNpz)
+        qc = buildQc(outputData, feature)
         temporaryQc = temporaryFolder / qcFile
         writeJsonAtomic(qc, temporaryQc)
 
         manifest = {
+            "participant_id": outputFolder.parent.parent.name,
+            "eye_timing": eyeTiming,
+            "source_qc_scope": "Hash-matched known findings only; not a complete corruption scan",
             "export_schema_version": exportSchemaVersion,
             "export_id": f"pylids-{feature}",
             "operation": "extraction",
@@ -283,6 +284,9 @@ def extractOutput(
         if executionConfig is not None:
             manifest["execution_runtime"] = executionEvidence
 
+        current = sourceVideo.stat()
+        if current.st_size != sourceStat.st_size or current.st_mtime_ns != sourceStat.st_mtime_ns:
+            raise RuntimeError("Source video changed during extraction; no bundle published")
         outputFolder.mkdir(parents=True, exist_ok=True)
         (outputFolder / manifestFile).unlink(missing_ok=True)
         os.replace(temporaryNpz, outputFile)

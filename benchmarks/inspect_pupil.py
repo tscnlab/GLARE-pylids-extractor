@@ -257,9 +257,11 @@ def main():
     npz = args.bundle / "dlc_annotation.npz"
     if sha256File(npz) != manifest["npz_sha256"]:
         raise ValueError("NPZ hash mismatch")
+    from pylidsPipeline.bundle import pupilEllipses
+
     with np.load(npz, allow_pickle=True) as archive:
-        data = {key: archive[key] for key in ("dlc_kpts_x", "dlc_kpts_y", "dlc_confidence",
-                                             "ellipse", "diameter")}
+        data = {key: archive[key] for key in archive.files}
+    data["ellipse"] = pupilEllipses(data)
     counts, eligible, positive = classifyFrames(data, args.cutoff)
     samples = selectFrames(counts, positive, data["diameter"], args.seed, args.bins)
     if not samples:

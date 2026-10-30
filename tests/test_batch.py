@@ -1,6 +1,8 @@
 """Tests for multi-eye and multi-feature Pylids batch orchestration."""
 
 import tempfile
+import json
+import numpy as np
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -17,6 +19,9 @@ class BatchExtractionTests(unittest.TestCase):
             root = Path(temporaryDirectory)
             participant = root / "300"
             participant.mkdir()
+            for eye in ("eye0", "eye1"):
+                np.save(participant / (eye + "_timestamps.npy"), np.arange(400) / 120 + 1000)
+            (participant / "info.player.json").write_text(json.dumps({"start_time_system_s": 2000, "start_time_synced_s": 1000}))
             (participant / "eye0.mp4").touch()
             (participant / "eye1.mp4").touch()
             output = root / "exports"
@@ -81,6 +86,9 @@ class BatchExtractionTests(unittest.TestCase):
             root = Path(temporaryDirectory)
             participant = root / "300"
             participant.mkdir()
+            for eye in ("eye0", "eye1"):
+                np.save(participant / (eye + "_timestamps.npy"), np.arange(400) / 120 + 1000)
+            (participant / "info.player.json").write_text(json.dumps({"start_time_system_s": 2000, "start_time_synced_s": 1000}))
             (participant / "eye0.mp4").write_bytes(b"eye0")
             (participant / "eye1.mp4").write_bytes(b"eye1")
 
@@ -100,12 +108,12 @@ class BatchExtractionTests(unittest.TestCase):
                 ) as extract,
                 patch(
                     "pylidsPipeline.batch.sha256File",
-                    side_effect=("eye0-hash", "eye1-hash"),
+                    side_effect=lambda path: "eye0-hash" if path.name == "eye0.mp4" else "eye1-hash" if path.name == "eye1.mp4" else "timing-hash",
                 ) as sha256,
             ):
                 extractDataFolders(participant, root / "exports", progress=False)
 
-            self.assertEqual(sha256.call_count, 2)
+            self.assertEqual(sum(call.args[0].suffix == ".mp4" for call in sha256.call_args_list), 2)
             self.assertEqual(
                 [call.kwargs["sourceVideoSha256"] for call in extract.call_args_list],
                 ["eye0-hash", "eye1-hash", "eye0-hash", "eye1-hash"],
@@ -117,6 +125,9 @@ class BatchExtractionTests(unittest.TestCase):
             root = Path(temporaryDirectory)
             participant = root / "300"
             participant.mkdir()
+            for eye in ("eye0", "eye1"):
+                np.save(participant / (eye + "_timestamps.npy"), np.arange(400) / 120 + 1000)
+            (participant / "info.player.json").write_text(json.dumps({"start_time_system_s": 2000, "start_time_synced_s": 1000}))
             (participant / "eye0.mp4").touch()
             (participant / "eye1.mp4").touch()
 
@@ -149,6 +160,9 @@ class BatchExtractionTests(unittest.TestCase):
             root = Path(temporaryDirectory)
             participant = root / "300"
             participant.mkdir()
+            for eye in ("eye0", "eye1"):
+                np.save(participant / (eye + "_timestamps.npy"), np.arange(400) / 120 + 1000)
+            (participant / "info.player.json").write_text(json.dumps({"start_time_system_s": 2000, "start_time_synced_s": 1000}))
             (participant / "eye0.mp4").touch()
             (participant / "eye1.mp4").touch()
             output = root / "exports"
@@ -162,7 +176,7 @@ class BatchExtractionTests(unittest.TestCase):
                     "pylidsPipeline.batch.extractOutput",
                     side_effect=lambda **options: {
                         "output": str(Path(options["outputFolder"]) / "dlc_annotation.npz"),
-                        "reused": True,
+                        "reused": False,
                     },
                 ) as extract,
             ):
@@ -197,7 +211,45 @@ class BatchExtractionTests(unittest.TestCase):
                     for call in prepare.call_args_list
                 )
             )
-            self.assertTrue(all(result["reused"] for result in results))
+            self.assertTrue(all(not result["reused"] for result in results))
+
+
+class NativeTimingTests(unittest.TestCase):
+    """Check original timing/recording identity and refusal of incomplete native inputs."""
+
+    def test_irregular_native_samples_roundtrip_without_interpolation(self):
+        """Original clock values and source-frame offsets are preserved exactly."""
+        import csv
+        from pylidsPipeline.timing import readEyeTiming, writeEyeTiming
+
+        with tempfile.TemporaryDirectory() as temporary:
+            recording = Path(temporary) / "300/000"
+            recording.mkdir(parents=True)
+            values = np.array([1532.000123, 1532.00987, 1532.024323, 1532.030001])
+            np.save(recording / "eye1_timestamps.npy", values)
+            (recording / "info.player.json").write_text(json.dumps({"start_time_system_s": 2000., "start_time_synced_s": 1000.}))
+            samples, metadata = readEyeTiming(recording / "eye1.mp4", "eye1", 1, 2)
+            path = Path(temporary) / "published.csv"
+            writeEyeTiming(path, samples, 1)
+            with path.open() as handle:
+                rows = list(csv.DictReader(handle))
+            self.assertEqual([int(row["frame_index"]) for row in rows], [1, 2])
+            np.testing.assert_array_equal([float(row["pupil_timestamp"]) for row in rows], values[1:3])
+            self.assertEqual(metadata["recording_id"], "000")
+            self.assertEqual(metadata["system_time_offset_s"], 1000.)
+            with self.assertRaises(FileExistsError):
+                writeEyeTiming(path, samples, 1)
+
+    def test_missing_timing_fails_before_measurement_outputs(self):
+        """Publication extraction cannot silently omit the eye clock."""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "300").mkdir()
+            for eye in ("eye0", "eye1"):
+                (root / "300" / (eye + ".mp4")).touch()
+            with self.assertRaises(FileNotFoundError):
+                extractDataFolders(root / "300", root / "out", progress=False)
+            self.assertFalse((root / "out").exists())
 
 
 if __name__ == "__main__":

@@ -398,7 +398,7 @@ wheels = [
 
 [[package]]
 name = "glare-pylids-extractor"
-version = "0.1.2"
+version = "1.0.0"
 source = { editable = "." }
 dependencies = [
     { name = "appdirs" },

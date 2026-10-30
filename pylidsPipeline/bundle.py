@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 
 
-exportSchemaVersion = "1.1.0"
+exportSchemaVersion = "2.0.0"
 npzFile = "dlc_annotation.npz"
 qcFile = "qc.json"
 manifestFile = "manifest.json"
@@ -36,7 +36,7 @@ def writeJsonAtomic(value, path):
     temporaryPath = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     try:
         temporaryPath.write_text(
-            json.dumps(value, indent=2, sort_keys=True) + "\n",
+            json.dumps(value, indent=2, sort_keys=True, allow_nan=False) + "\n",
             encoding="utf-8",
         )
         os.replace(temporaryPath, path)
@@ -210,9 +210,10 @@ def _ellipseValid(outputData, frameCount):
         return np.asarray(valid, dtype=bool)
 
     if "ellipse_center" in outputData and "ellipse_axes" in outputData:
-        return _allFiniteByFrame(
-            outputData["ellipse_center"], frameCount
-        ) & _positiveByFrame(outputData["ellipse_axes"], frameCount)
+        valid = _allFiniteByFrame(outputData["ellipse_center"], frameCount) & _positiveByFrame(outputData["ellipse_axes"], frameCount)
+        if "ellipse_angle" in outputData:
+            valid &= _allFiniteByFrame(outputData["ellipse_angle"], frameCount)
+        return valid
     return np.zeros(frameCount, dtype=bool)
 
 
@@ -282,6 +283,8 @@ def buildQc(outputData, feature):
         warnings.append("No finite DLC confidence values were produced")
 
     return {
+        **({"known_source_corrupt_frame_count": int(arrays["source_corrupt"].sum())}
+           if "source_corrupt" in arrays else {}),
         "qc_schema_version": "1.0.0",
         "integrity_status": "fail" if integrityProblems else "pass",
         "quality_status": "warning" if warnings else "pass",
@@ -310,50 +313,37 @@ def buildQc(outputData, feature):
     }
 
 
-def readManifest(outputFolder):
-    """Read a bundle manifest dictionary, returning empty data when invalid."""
-    try:
-        return json.loads(
-            (Path(outputFolder) / manifestFile).read_text(encoding="utf-8")
-        )
-    except (FileNotFoundError, json.JSONDecodeError, OSError):
-        return {}
+def publicationArrays(outputData, feature, start=0, sourceHash=None):
+    """Return lossless numeric arrays, explicit indices and structural/QC masks.
+
+    Ellipse dictionary fields are unpacked without recomputing any geometry.
+    Fit validity follows the existing structural QC rules, not anatomical accuracy.
+    Known corrupted frames keep all predictions and receive a separate flag.
+    """
+    from pylidsPipeline.source_qc import corruptFrames
+
+    data = {name: np.asarray(value) for name, value in outputData.items()}
+    count = len(data["dlc_kpts_x"])
+    if "ellipse" in data:
+        ellipses = data.pop("ellipse")
+        for name in ("center", "axes", "angle"):
+            data["ellipse_" + name] = np.asarray([row[name] for row in ellipses], dtype=float)
+    if any(value.dtype.kind not in "biuf" for value in data.values()):
+        raise ValueError("Publication NPZ arrays must be numeric or boolean; object arrays are refused")
+    data["frame_index"] = np.arange(start, start + count, dtype=np.int64)
+    if feature == "pupil":
+        valid = _ellipseValid(data, count) & _positiveByFrame(data["diameter"], count) & _allFiniteByFrame(data["norm_pos"], count)
+    else:
+        valid = (_allFiniteByFrame(data["eyelid_up_y"], count) &
+                 _allFiniteByFrame(data["eyelid_lo_y"], count) & _allFiniteByFrame(data["eyelid_x"], count))
+    data["fit_valid"] = valid
+    data["source_corrupt"] = np.isin(data["frame_index"], corruptFrames.get(sourceHash, ()))
+    return data
 
 
-def matchingExport(outputFolder, inputIdentity, extractionConfig, extractorVersion):
-    """Return a verified matching Pylids manifest, or ``None``."""
-    outputFolder = Path(outputFolder)
-    paths = {
-        "npz": outputFolder / npzFile,
-        "qc": outputFolder / qcFile,
-        "manifest": outputFolder / manifestFile,
-    }
-    if not all(path.is_file() for path in paths.values()):
-        return None
-
-    manifest = readManifest(outputFolder)
-    if not isinstance(manifest, dict):
-        return None
-    try:
-        matches = (
-            manifest.get("export_schema_version") == exportSchemaVersion
-            and manifest.get("operation", "extraction") == "extraction"
-            and manifest.get("extractor_version") == extractorVersion
-            and manifest.get("input_video_identity") == inputIdentity
-            and manifest.get("extraction_config") == extractionConfig
-            and manifest.get("npz_sha256") == sha256File(paths["npz"])
-            and manifest.get("qc_sha256") == sha256File(paths["qc"])
-        )
-    except OSError:
-        return None
-    if not matches:
-        return None
-
-    try:
-        qc = json.loads(paths["qc"].read_text(encoding="utf-8"))
-        validateNpzArchive(paths["npz"])
-    except (OSError, json.JSONDecodeError, ValueError, zipfile.BadZipFile):
-        return None
-    if not isinstance(qc, dict) or qc.get("integrity_status") != "pass":
-        return None
-    return manifest
+def pupilEllipses(data):
+    """Return dictionary views of legacy or numeric ellipses for offline diagnostics."""
+    if "ellipse" in data:
+        return data["ellipse"]
+    return [{field: data["ellipse_" + field][index] for field in ("center", "axes", "angle")}
+            for index in range(len(data["ellipse_center"]))]

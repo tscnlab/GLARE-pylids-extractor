@@ -330,7 +330,7 @@ def numericArrays(archive):
             for field in ("center", "axes", "angle"):
                 arrays[f"ellipse.{field}"] = np.asarray([row[field] for row in value])
         elif value.dtype.kind in "biuf":
-            arrays[name] = value
+            arrays[name.replace("ellipse_", "ellipse.")] = value
         else:
             raise ValueError(f"Unsupported array for comparison: {name}")
     return arrays

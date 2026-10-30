@@ -57,6 +57,7 @@ def buildParser():
             "(default: <output-folder>/.pylids-work)."
         ),
     )
+    parser.add_argument("--seed", type=int, default=20261022, help="Random seed for local inference (default: 20261022).")
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument(
         "--pupil-keypoint-cutoff", type=float, default=defaultPupilKeypointCutoff,
@@ -73,7 +74,6 @@ def buildParser():
         default=0,
         help="Zero-based source frame where a short test starts (default: 0).",
     )
-    parser.add_argument("--overwrite", action="store_true")
     parser.add_argument(
         "--require-release",
         action="store_true",
@@ -96,14 +96,14 @@ def main(arguments=None):
         features=args.features,
         workFolder=args.work_folder,
         batchSize=args.batch_size,
+        randomSeed=args.seed,
         testDurationFrames=args.test_duration_frames,
         testStartFrame=args.test_start_frame,
-        overwrite=args.overwrite,
         progress=not args.no_progress,
         requireRelease=args.require_release,
         pupilKeypointCutoff=args.pupil_keypoint_cutoff,
     )
-    print(json.dumps({"exports": results}, indent=2))
+    print(json.dumps({"command": [sys.executable, *sys.argv], "exports": results}, indent=2))
     return results
 
 

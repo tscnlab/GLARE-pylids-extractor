@@ -86,8 +86,8 @@ class PylidsExtractionTests(unittest.TestCase):
             self.assertEqual(manifest["extraction_config"]["test_start_frame"], 120)
             self.assertFalse(result["reused"])
 
-    def test_matching_complete_output_is_reused_without_loading_pylids(self):
-        """A verified bundle is reused without importing the model."""
+    def test_existing_output_is_refused_without_loading_pylids(self):
+        """An existing bundle is refused without importing the model."""
         with tempfile.TemporaryDirectory() as temporaryDirectory:
             root = Path(temporaryDirectory)
             video = root / "eye1.mp4"
@@ -112,11 +112,10 @@ class PylidsExtractionTests(unittest.TestCase):
                 extractOutput(video, output, "eye1", "eyelid")
 
             with patch("pylidsPipeline.extraction._loadPylids") as load:
-                result = extractOutput(video, output, "eye1", "eyelid", pupilKeypointCutoff=.2)
+                with self.assertRaises(FileExistsError):
+                    extractOutput(video, output, "eye1", "eyelid", pupilKeypointCutoff=.2)
 
             load.assert_not_called()
-            self.assertTrue(result["reused"])
-            self.assertNotIn("pupil_fit", result["extraction_config"])
 
     def test_tampered_npz_is_not_reused(self):
         """Changing an NPZ after export prevents silent bundle reuse."""
@@ -144,8 +143,28 @@ class PylidsExtractionTests(unittest.TestCase):
                 extractOutput(video, output, "eye1", "eyelid")
             (output / "dlc_annotation.npz").write_bytes(b"tampered")
 
-            with self.assertRaisesRegex(FileExistsError, "incomplete or does not match"):
+            with self.assertRaisesRegex(FileExistsError, "already exists"):
                 extractOutput(video, output, "eye1", "eyelid")
+
+    def test_native_sample_mismatch_prevents_publication(self):
+        """A missing prediction row cannot be hidden by a successful model return."""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            video = root / "eye1.mp4"
+            video.write_bytes(b"video")
+            data = eyelidOutput()
+
+            def analyze(**options):
+                """Write two model rows while the native clock expects three."""
+                np.savez(Path(options["dest_folder"]) / "dlc_annotation.npz", **data)
+                return data
+
+            with patch("pylidsPipeline.extraction._loadPylids", return_value=Mock(analyze_video=analyze)), \
+                    patch("pylidsPipeline.extraction.videoMetadata", return_value=videoMetadata()):
+                with self.assertRaisesRegex(RuntimeError, "original eye timestamp"):
+                    extractOutput(video, root / "out", "eye1", "eyelid", eyeTiming={"selected_sample_count": 3})
+            self.assertFalse((root / "out/manifest.json").exists())
+            self.assertFalse((root / "out/dlc_annotation.npz").exists())
 
 
 if __name__ == "__main__":

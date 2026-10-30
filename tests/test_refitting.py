@@ -8,7 +8,7 @@ import unittest
 import numpy as np
 
 import refit_pupil
-from pylidsPipeline.bundle import buildQc, matchingExport, sha256File, writeJsonAtomic
+from pylidsPipeline.bundle import buildQc, sha256File, writeJsonAtomic
 from pylidsPipeline.pupil import fitPupilFrame
 from pylidsPipeline.refitting import refitPupilBundle, refitPupilExports
 
@@ -51,7 +51,8 @@ class PupilBundleRefitTests(unittest.TestCase):
             result = refitPupilBundle(root/"source", root/"relaxed", .3)
             self.assertEqual(result["valid_fit_frame_count"], 2)
             with np.load(root/"relaxed/dlc_annotation.npz", allow_pickle=True) as archive:
-                self.assertEqual(set(archive.files), set(data))
+                self.assertNotIn("ellipse", archive.files)
+                self.assertIn("ellipse_center", archive.files)
                 for key in set(data)-{"ellipse", "diameter", "norm_pos"}:
                     np.testing.assert_array_equal(archive[key], data[key])
                 self.assertEqual(archive["diameter"][2], 0.)
@@ -61,8 +62,6 @@ class PupilBundleRefitTests(unittest.TestCase):
             self.assertEqual(derived["parent_bundle"]["manifest"], original)
             self.assertEqual(derived["parent_bundle"]["manifest_sha256"], originalHashes["manifest.json"])
             self.assertEqual(derived["extraction_config"]["pupil_fit"]["keypoint_confidence_cutoff"], .3)
-            self.assertIsNone(matchingExport(root/"relaxed", derived["input_video_identity"],
-                                            derived["extraction_config"], derived["extractor_version"]))
             refitPupilBundle(root/"relaxed", root/"roundtrip", .4)
             with np.load(root/"roundtrip/dlc_annotation.npz", allow_pickle=True) as archive:
                 np.testing.assert_allclose(archive["diameter"], data["diameter"], atol=1e-8)

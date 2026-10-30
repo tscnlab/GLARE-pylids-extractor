@@ -149,6 +149,9 @@ def configuredInference(policy, metadata, batchSize):
                 or record["batch_size"] != batchSize):
             raise RuntimeError(f"DLC execution settings differ from the production policy: {record}")
         record["snapshot_sha256"] = sha256File(runner.snapshot_path)
+        from pathlib import Path
+
+        record["snapshot"] = Path(record["snapshot"]).name
         evidence["runners"].append(record)
         return runner
 

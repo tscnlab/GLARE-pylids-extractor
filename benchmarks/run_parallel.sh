@@ -12,7 +12,7 @@
 set -euo pipefail
 : "${DATA_ROOT:?Set DATA_ROOT to the root containing participant folders}"
 : "${SLURM_JOB_ID:?Submit with sbatch}"
-CONTAINER_IMAGE="${CONTAINER_IMAGE:-${PWD}/GLARE-pylids-extractor-cu126.sif}"
+CONTAINER_IMAGE="${CONTAINER_IMAGE:-${PWD}/GLARE-pylids-extractor.sif}"
 THREADS="${THREADS:-8}"
 BATCH_SIZE="${BATCH_SIZE:-8}"
 FRAMES="${FRAMES:-2000}"

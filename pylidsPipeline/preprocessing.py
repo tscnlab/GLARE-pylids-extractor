@@ -1,40 +1,11 @@
-"""Prepare reusable rotated or shortened eye videos with FFmpeg."""
+"""Prepare temporary rotated or shortened eye videos with FFmpeg."""
 
-import json
 import os
 import shutil
 import subprocess
 from pathlib import Path
 
-
-def _manifestFor(
-    sourceVideo,
-    rotate180,
-    testStartFrame,
-    testDurationFrames,
-    sourceVideoSha256=None,
-):
-    """Return source identity and transform settings for a prepared video."""
-    sourceStat = sourceVideo.stat()
-    return {
-        "schema": 1,
-        "source": str(sourceVideo),
-        "source_size": sourceStat.st_size,
-        "source_mtime_ns": sourceStat.st_mtime_ns,
-        "source_sha256": sourceVideoSha256,
-        "rotate_180": rotate180,
-        "test_start_frame": testStartFrame,
-        "test_duration_frames": testDurationFrames,
-    }
-
-
-def _readManifest(path):
-    """Read a preparation manifest, returning ``None`` when unavailable."""
-    try:
-        with path.open(encoding="utf-8") as manifestFile:
-            return json.load(manifestFile)
-    except (FileNotFoundError, json.JSONDecodeError, OSError):
-        return None
+from pylidsPipeline.source_qc import terminalEditListSources
 
 
 def prepareAnalysisVideo(
@@ -45,14 +16,13 @@ def prepareAnalysisVideo(
     rotate180=False,
     testStartFrame=0,
     testDurationFrames=None,
-    overwrite=False,
     sourceVideoSha256=None,
 ):
-    """Return a source video or a cached FFmpeg-prepared analysis video.
+    """Return the unchanged source or a temporary FFmpeg-prepared analysis video.
 
     Eye0 rotation and optional bounded-test clipping are applied in
-    ``workFolder``. Source identity and transform settings control safe reuse;
-    the returned path always points to the video that Pylids should analyze.
+    ``workFolder``. The batch caller shares it between feature passes and
+    removes default scratch storage after extraction.
     """
     sourceVideo = Path(sourceVideo).resolve()
     if not sourceVideo.is_file():
@@ -63,7 +33,8 @@ def prepareAnalysisVideo(
             (not isinstance(testDurationFrames, int) or testDurationFrames < 1)):
         raise ValueError("testDurationFrames must be a positive integer")
     isTest = testStartFrame != 0 or testDurationFrames is not None
-    if not rotate180 and not isTest:
+    recoverTerminal = sourceVideoSha256 in terminalEditListSources
+    if not rotate180 and not isTest and not recoverTerminal:
         return sourceVideo
 
     ffmpeg = shutil.which("ffmpeg")
@@ -76,22 +47,6 @@ def prepareAnalysisVideo(
     preparedFolder.mkdir(parents=True, exist_ok=True)
     preparedVideo = preparedFolder / "analysis.mp4"
     temporaryVideo = preparedFolder / "analysis.partial.mp4"
-    manifestPath = preparedFolder / "analysis.json"
-    expectedManifest = _manifestFor(
-        sourceVideo,
-        rotate180,
-        testStartFrame,
-        testDurationFrames,
-        sourceVideoSha256,
-    )
-
-    if (
-        not overwrite
-        and preparedVideo.is_file()
-        and preparedVideo.stat().st_size > 0
-        and _readManifest(manifestPath) == expectedManifest
-    ):
-        return preparedVideo
     temporaryVideo.unlink(missing_ok=True)
     command = [
         ffmpeg,
@@ -100,9 +55,10 @@ def prepareAnalysisVideo(
         "-loglevel",
         "error",
         "-y",
-        "-i",
-        str(sourceVideo),
     ]
+    if recoverTerminal:
+        command.extend(["-ignore_editlist", "1"])
+    command.extend(["-i", str(sourceVideo)])
     filters = []
     if isTest:
         # Frame-based trim is exact for decoded frames; resetting timestamps
@@ -115,20 +71,14 @@ def prepareAnalysisVideo(
         filters.extend(["hflip", "vflip"])
     if filters:
         command.extend(["-vf", ",".join(filters)])
-    command.extend(
-        [
-            "-an",
-            "-c:v",
-            "libx264",
-            "-crf",
-            "20",
-            "-preset",
-            "veryfast",
-            "-movflags",
-            "+faststart",
-            str(temporaryVideo),
-        ]
-    )
+    if not filters:
+        # Eye1 recovery only remuxes the original JPEG packets; no re-encoding.
+        command.extend(["-an", "-c:v", "copy", "-use_editlist", "0", str(temporaryVideo)])
+    else:
+        command.extend([
+            "-an", "-c:v", "libx264", "-crf", "20", "-preset", "veryfast",
+            "-movflags", "+faststart", str(temporaryVideo),
+        ])
 
     try:
         completed = subprocess.run(
@@ -146,14 +96,8 @@ def prepareAnalysisVideo(
         if not temporaryVideo.is_file() or temporaryVideo.stat().st_size == 0:
             raise RuntimeError(f"FFmpeg did not create an analysis video: {sourceVideo}")
         os.replace(temporaryVideo, preparedVideo)
-        temporaryManifest = manifestPath.with_suffix(".partial.json")
-        with temporaryManifest.open("w", encoding="utf-8") as manifestFile:
-            json.dump(expectedManifest, manifestFile, indent=2)
-            manifestFile.write("\n")
-        os.replace(temporaryManifest, manifestPath)
     except Exception:
         temporaryVideo.unlink(missing_ok=True)
-        manifestPath.with_suffix(".partial.json").unlink(missing_ok=True)
         raise
 
     return preparedVideo

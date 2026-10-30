@@ -170,7 +170,8 @@ def main(arguments=None):
     parser.add_argument("--recordings-root", type=Path, required=True)
     parser.add_argument("--exports-root", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--run-id")
+    parser.add_argument("--run-id", help="Archived .runs attempt ID only.")
+    parser.add_argument("--log-folder", type=Path, help="Current production log directory, e.g. logs/pylids-JOB.")
     parser.add_argument("--radius-frames", type=int, default=64)
     parser.add_argument("--context-frames", type=int, default=2)
     parser.add_argument("--verify-source-hash", action="store_true",
@@ -178,7 +179,13 @@ def main(arguments=None):
     args = parser.parse_args(arguments)
     if args.radius_frames < 1 or not 0 <= args.context_frames <= args.radius_frames:
         parser.error("Require a positive scan radius and context between zero and the radius")
-    attempts = [args.exports_root/".runs"/args.run_id] if args.run_id else sorted((args.exports_root/".runs").iterdir())
+    if args.log_folder:
+        attempts = [args.log_folder]
+    else:
+        archive = args.exports_root / ".runs"
+        if not archive.is_dir():
+            parser.error("Supply --log-folder for the current production workflow")
+        attempts = [archive / args.run_id] if args.run_id else sorted(archive.iterdir())
     if len(attempts) != 1:
         parser.error("Select one attempt with --run-id")
     attempt = attempts[0]

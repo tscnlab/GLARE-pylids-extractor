@@ -34,8 +34,7 @@ class ScriptTests(unittest.TestCase):
                         "300",
                         "--test-start-frame",
                         "120",
-                        "--overwrite",
-                        "--require-release",
+                                "--require-release",
                         "--no-progress",
                     ]
                 )
@@ -46,7 +45,6 @@ class ScriptTests(unittest.TestCase):
             self.assertEqual(options["pupilKeypointCutoff"], 0.2)
             self.assertEqual(options["testDurationFrames"], 300)
             self.assertEqual(options["testStartFrame"], 120)
-            self.assertTrue(options["overwrite"])
             self.assertTrue(options["requireRelease"])
             self.assertFalse(options["progress"])
 

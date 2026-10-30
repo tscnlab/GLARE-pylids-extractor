@@ -70,5 +70,40 @@ class PylidsQcTests(unittest.TestCase):
         self.assertFalse(qc["consistent_frame_counts"])
 
 
+class PublicationArrayTests(unittest.TestCase):
+    """Verify lossless numeric serialization and explicit structural/source flags."""
+
+    def test_ellipse_fields_and_failed_fits_survive_pickle_free_npz(self):
+        """Serialization preserves every measurement, including zero failures and NaNs."""
+        import tempfile
+        from pathlib import Path
+        from pylidsPipeline.bundle import publicationArrays, pupilEllipses
+        from pylidsPipeline.source_qc import corruptFrames
+
+        source = next(iter(corruptFrames))
+        start = corruptFrames[source][0]
+        ellipses = np.array([{"center": [12., 9.], "axes": [6., 8.], "angle": 32.},
+                             {"center": [0., 0.], "axes": [0., 0.], "angle": 0.}], dtype=object)
+        data = {"ellipse": ellipses, "diameter": np.array([7., 0.]),
+                "norm_pos": np.array([[.12, .09], [0., 0.]]), "confidence": np.array([.7, .1]),
+                "dlc_kpts_x": np.array([[1., np.nan], [2., 3.]]),
+                "dlc_kpts_y": np.ones((2, 2)), "dlc_confidence": np.full((2, 2), .7), "id": np.ones(2)}
+        packed = publicationArrays(data, "pupil", start, source)
+        self.assertNotIn("ellipse", packed)
+        self.assertEqual(packed["fit_valid"].tolist(), [True, False])
+        self.assertEqual(packed["source_corrupt"].tolist(), [True, False])
+        np.testing.assert_array_equal(packed["frame_index"], [start, start + 1])
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "published.npz"
+            np.savez(path, **packed)
+            with np.load(path, allow_pickle=False) as archive:
+                restored = {name: archive[name] for name in archive.files}
+        for name in set(data) - {"ellipse"}:
+            np.testing.assert_array_equal(restored[name], data[name])
+        for original, recovered in zip(ellipses, pupilEllipses(restored)):
+            for field in ("center", "axes", "angle"):
+                np.testing.assert_array_equal(recovered[field], original[field])
+
+
 if __name__ == "__main__":
     unittest.main()

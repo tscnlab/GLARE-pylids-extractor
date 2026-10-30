@@ -68,19 +68,19 @@ class PupilSettingsTests(unittest.TestCase):
                   patch("pylidsPipeline.extraction.videoMetadata", return_value=metadata)):
                 result = extractOutput(video, root/"default", "eye1", "pupil")
                 extractOutput(video, root/"strict", "eye1", "pupil", pupilKeypointCutoff=.4)
-                with self.assertRaisesRegex(FileExistsError, "does not match"):
+                with self.assertRaisesRegex(FileExistsError, "already exists"):
                     extractOutput(video, root/"default", "eye1", "pupil", pupilKeypointCutoff=.4)
-                reused = extractOutput(video, root/"default", "eye1", "pupil")
+                with self.assertRaises(FileExistsError):
+                    extractOutput(video, root/"default", "eye1", "pupil")
             self.assertEqual(calls, [.3, .4])
             self.assertIs(implementation.fit_pupil, original)
             self.assertEqual(result["extraction_config"]["pupil_fit"]["keypoint_confidence_cutoff"], .3)
             self.assertIn("scikit-image", result["pupil_fit_software"])
-            self.assertTrue(reused["reused"])
             defaultQc = json.loads((root/"default/qc.json").read_text())
             strictQc = json.loads((root/"strict/qc.json").read_text())
             self.assertEqual(defaultQc["valid_fit_frame_count"], 1)
             self.assertEqual(strictQc["valid_fit_frame_count"], 0)
-            with np.load(root/"default/dlc_annotation.npz", allow_pickle=True) as output:
+            with np.load(root/"default/dlc_annotation.npz", allow_pickle=False) as output:
                 np.testing.assert_array_equal(output["dlc_confidence"][0], confidence)
 
 

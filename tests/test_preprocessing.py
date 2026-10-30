@@ -90,8 +90,8 @@ class AnalysisVideoTests(unittest.TestCase):
             self.assertIn("trim=start_frame=1", filterExpression)
             self.assertNotIn("end_frame", filterExpression)
 
-    def test_matching_prepared_video_is_reused(self):
-        """A prepared video with matching manifest is reused unchanged."""
+    def test_existing_prepared_scratch_is_regenerated(self):
+        """A later call regenerates scratch; measurement exports are never resumed."""
         with tempfile.TemporaryDirectory() as temporaryDirectory:
             root = Path(temporaryDirectory)
             source = root / "eye0.mp4"
@@ -114,7 +114,7 @@ class AnalysisVideoTests(unittest.TestCase):
                 )
 
             self.assertEqual(first, second)
-            self.assertEqual(run.call_count, 1)
+            self.assertEqual(run.call_count, 2)
 
     def test_ffmpeg_failure_has_actionable_error(self):
         """FFmpeg stderr is included when preprocessing fails."""
@@ -138,6 +138,57 @@ class AnalysisVideoTests(unittest.TestCase):
                         "eye0",
                         rotate180=True,
                     )
+
+
+class TerminalEditListTests(unittest.TestCase):
+    """Check the documented MP4 terminal-frame defect with a real encoded fixture."""
+
+    def test_lossless_remux_recovers_terminal_sample_and_preserves_pixels(self):
+        """A shortened edit list hides one JPEG; recovery retains all original decoded pixels."""
+        import shutil
+        import struct
+        import subprocess
+        import cv2
+        import numpy as np
+        from pylidsPipeline.bundle import sha256File
+
+        if not shutil.which("ffmpeg"):
+            self.skipTest("FFmpeg is required")
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "eye1.mp4"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=64x48:rate=5",
+                            "-frames:v", "5", "-c:v", "mjpeg", "-q:v", "2", str(source)], check=True)
+
+            def decode(path):
+                """Return every decoded image from a small fixture."""
+                capture = cv2.VideoCapture(str(path))
+                frames = []
+                while True:
+                    ok, image = capture.read()
+                    if not ok:
+                        break
+                    frames.append(image)
+                capture.release()
+                return frames
+
+            original = decode(source)
+            content = bytearray(source.read_bytes())
+            edit = content.index(b"elst")
+            # FFmpeg's five-frame MJPEG fixture has a version-0 edit list in ms.
+            self.assertEqual(content[edit + 4], 0)
+            self.assertEqual(struct.unpack_from(">I", content, edit + 12)[0], 1000)
+            struct.pack_into(">I", content, edit + 12, 800)
+            source.write_bytes(content)
+            self.assertEqual(len(decode(source)), 4)
+            digest = sha256File(source)
+            with patch("pylidsPipeline.preprocessing.terminalEditListSources", {digest}):
+                prepared = prepareAnalysisVideo(source, root / "work", "test", "eye1", sourceVideoSha256=digest)
+            restored = decode(prepared)
+            self.assertEqual(len(restored), 5)
+            for expected, actual in zip(original, restored):
+                np.testing.assert_array_equal(actual, expected)
+            self.assertEqual(sha256File(source), digest)
 
 
 if __name__ == "__main__":
