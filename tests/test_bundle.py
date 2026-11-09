@@ -73,6 +73,25 @@ class PylidsQcTests(unittest.TestCase):
 class PublicationArrayTests(unittest.TestCase):
     """Verify lossless numeric serialization and explicit structural/source flags."""
 
+    def test_known_source_flags_preserve_neighbouring_measurements(self):
+        """Each confirmed packet flags its source index only, without changing fits."""
+        from pylidsPipeline.bundle import publicationArrays
+        from pylidsPipeline.source_qc import corruptFrames
+
+        data = {name: np.arange(6, dtype=float).reshape(3, 2)
+                for name in ("dlc_kpts_x", "dlc_kpts_y", "dlc_confidence",
+                             "eyelid_x", "eyelid_up_y", "eyelid_lo_y")}
+        for source, frames in corruptFrames.items():
+            for frame in frames:
+                with self.subTest(source=source, frame=frame):
+                    packed = publicationArrays(data, "eyelid", frame - 1, source)
+                    self.assertEqual(packed["source_corrupt"].tolist(), [False, True, False])
+                    self.assertTrue(packed["fit_valid"].all())
+                    for name, value in data.items():
+                        np.testing.assert_array_equal(packed[name], value)
+                    unknown = publicationArrays(data, "eyelid", frame - 1, "different-source")
+                    self.assertFalse(unknown["source_corrupt"].any())
+
     def test_ellipse_fields_and_failed_fits_survive_pickle_free_npz(self):
         """Serialization preserves every measurement, including zero failures and NaNs."""
         import tempfile

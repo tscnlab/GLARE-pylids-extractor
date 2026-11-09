@@ -147,6 +147,11 @@ is remuxed without re-encoding. Other sources keep their decoding/preparation.
 Each feature must match the selected original timestamp count and analysis
 frame count; an unexpected mismatch fails before publishing its bundle.
 
+Source JPEG damage can trigger decoder warnings while still producing predictions.
+Confirmed frames in participants 301, 302, 311, 314, 319 and 324 are flagged by
+complete source hash and exact frame index; keep these rows and use
+`source_corrupt` to exclude suspect measurements during analysis.
+
 `qc.json` records structural integrity, confidence/fit summaries and known
 corruption counts. `manifest.json` records source/output hashes, version/commit,
 lockfile, models/software, rotation, fitting and execution settings. Keep all

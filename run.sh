@@ -48,7 +48,9 @@ mkdir "$OUTPUT_ROOT" "$LOG_ROOT"
 cp run.sh "$LOG_ROOT/run.sh"
 printf 'DATA_ROOT=%q OUTPUT_ROOT=%q CONTAINER_IMAGE=%q sbatch run.sh ' \
     "$DATA_ROOT" "$OUTPUT_ROOT" "$CONTAINER_IMAGE" > "$LOG_ROOT/command.txt"
-printf '%q ' "$@" >> "$LOG_ROOT/command.txt"
+if (( $# )); then
+    printf '%q ' "$@" >> "$LOG_ROOT/command.txt"
+fi
 printf '\n' >> "$LOG_ROOT/command.txt"
 export APPTAINERENV_GLARE_CONTAINER_SHA256
 APPTAINERENV_GLARE_CONTAINER_SHA256=$(sha256sum "$CONTAINER_IMAGE" | cut -d ' ' -f 1)
