@@ -184,3 +184,9 @@ No tag is created by extraction. Show all local options with `--help`.
 
 Reference: Biswas & Lescroart (2024), *A framework for generalizable neural
 networks for robust estimation of eyelids and pupils*, doi:10.3758/s13428-023-02266-3.
+
+## Licence
+
+The source code in this repository is released under the [MIT Licence](LICENSE).
+Third-party packages, container images and model weights are installed
+separately and remain under their own licences.

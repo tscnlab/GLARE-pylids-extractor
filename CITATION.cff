@@ -1,0 +1,24 @@
+cff-version: 1.2.0
+message: "Please cite the released version and exact commit recorded in your export manifest."
+title: "GLARE-pylids-extractor"
+type: software
+version: 1.0.1
+date-released: 2026-12-01
+license: MIT
+repository-code: "https://github.com/tscnlab/GLARE-pylids-extractor"
+authors:
+  - family-names: "Bickerstaff"
+    given-names: "Lucien"
+    orcid: "https://orcid.org/0000-0002-2683-8130"
+    affiliation: "Max Planck Institute for Biological Cybernetics; Technical University of Munich"
+abstract: "Reproducible extraction of Pylids eyelid and pupil landmarks from Pupil Labs eye videos, with native frame timestamps and export provenance."
+references:
+  - type: article
+    title: "A framework for generalizable neural networks for robust estimation of eyelids and pupils"
+    authors:
+      - family-names: "Biswas"
+        given-names: "Arnab"
+      - family-names: "Lescroart"
+        given-names: "Mark D."
+    year: 2024
+    doi: "10.3758/s13428-023-02266-3"
