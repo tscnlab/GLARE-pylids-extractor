@@ -177,9 +177,12 @@ The single [test and benchmark reference](https://github.com/tscnlab/GLARE-py-fe
 records actual results and limitations. Seeds do not guarantee bitwise CUDA
 or geometry repeatability. Existing exports remain historical evidence.
 
-Version metadata is prepared as 1.0.0. Commit the tested source before cluster
+The cohort exports were produced with release v1.0.0. Release v1.0.1 adds
+the licence and citation metadata only; extraction behaviour is unchanged.
+
+Version metadata is prepared as 1.0.1. Commit the tested source before cluster
 execution; retain its exact commit and command. After tagging the reviewed
-commit `v1.0.0`, append `--require-release` to enforce a clean matching release.
+commit `v1.0.1`, append `--require-release` to enforce a clean matching release.
 No tag is created by extraction. Show all local options with `--help`.
 
 Reference: Biswas & Lescroart (2024), *A framework for generalizable neural
